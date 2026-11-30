@@ -301,6 +301,8 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
   const record = () => {
     const canvas = canvasRef.current;
     if (!canvas || recorderRef.current) return;
+    // 录制开始前按下的画布手势作废：否则抬手时会暂停播放、把录制卡在 100% 前
+    pointerScrubRef.current = null;
     try {
       const stream = canvas.captureStream(30);
       const mime = ['video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -394,6 +396,8 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
           }
         }}
         onPointerMove={(e) => {
+          // 录制开始后忽略仍在进行的手势（可能是录制前按下的）
+          if (recorderRef.current) return;
           const state = pointerScrubRef.current;
           if (!state || state.id !== e.pointerId) return;
           if (!state.scrubbing) {
@@ -409,8 +413,9 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
         onPointerUp={(e) => {
           const state = pointerScrubRef.current;
           if (state && state.id === e.pointerId) {
-            // 触屏「点一下」也算定位：没有拖动过就在抬手时定位一次
-            if (state.touch && !state.scrubbing) {
+            // 手势从录制前延续到录制中：抬手也不能定位 / 暂停
+            if (!recorderRef.current && state.touch && !state.scrubbing) {
+              // 触屏「点一下」也算定位：没有拖动过就在抬手时定位一次
               scrubToPointer(e.clientX);
               setPlaying(false);
             }
