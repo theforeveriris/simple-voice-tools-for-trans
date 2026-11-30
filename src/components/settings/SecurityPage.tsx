@@ -4,14 +4,15 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   EyeOff,
   Fingerprint,
   KeyRound,
   LockKeyhole,
-  Shield,
   ShieldAlert,
   Smartphone,
+  VenetianMask,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
@@ -30,11 +31,23 @@ import { lockNowSafely } from '@/lib/security/manualLock';
 import {
   setBackgroundMask,
   setBiometric,
+  setDecoyAppearance,
   setDiscreetPreset,
   setDuressWipe,
   setSecureScreen,
 } from '@/lib/security/state';
-import type { DiscreetPreset } from '@/lib/security/types';
+import {
+  DECOY_CODE_SAMPLE,
+  DECOY_TEMPLATE_OPTIONS,
+  MAX_DECOY_CODE,
+  buildDecoyDocument,
+  decoyDefaultItems,
+  decoyDefaultSubtitle,
+  decoyDefaultTitle,
+  decoyThemeVars,
+  normalizeDecoyLook,
+} from '@/lib/security/decoy';
+import type { DecoyTemplate, DiscreetPreset } from '@/lib/security/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,6 +66,7 @@ import {
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { SELECT_TRIGGER_CLASS, SettingsSection, SettingRow, SettingsSubPage } from './rows';
+import { InfoTip } from './InfoTip';
 import { ChangePinDialog, DisableLockDialog, LockSetupDialog, RecoveryCodeDialog } from '@/components/security/SecurityDialogs';
 import { DuressPinDialog } from '@/components/security/DuressPinDialog';
 
@@ -77,6 +91,14 @@ const PRESET_LABEL: Record<DiscreetPreset, 'security.discreetNormal' | 'security
   audioJournal: 'security.discreetAudioJournal',
 };
 
+const DECOY_TEMPLATE_LABEL: Record<DecoyTemplate, 'security.decoyTemplateVoice' | 'security.decoyTemplateNotes' | 'security.decoyTemplateTasks' | 'security.decoyTemplateLedger' | 'security.decoyTemplateCustom'> = {
+  voice: 'security.decoyTemplateVoice',
+  notes: 'security.decoyTemplateNotes',
+  tasks: 'security.decoyTemplateTasks',
+  ledger: 'security.decoyTemplateLedger',
+  custom: 'security.decoyTemplateCustom',
+};
+
 export function SecurityPage({ onBack }: { onBack: () => void }) {
   useI18n();
   const security = useSecurity();
@@ -89,6 +111,37 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const [availability, setAvailability] = useState<BiometricAvailability | null>(null);
   const [pendingPreset, setPendingPreset] = useState<DiscreetPreset | null>(null);
   const [busy, setBusy] = useState(false);
+  // 伪装空间编辑器（初始值取当前安全配置；保存为「失焦 / 点选」即写，不弹保存按钮）
+  const [decoyTemplate, setDecoyTemplate] = useState<DecoyTemplate>(security.decoyLook?.template ?? 'voice');
+  const [decoyTitle, setDecoyTitle] = useState(security.decoyLook?.title ?? '');
+  const [decoySubtitle, setDecoySubtitle] = useState(security.decoyLook?.subtitle ?? '');
+  const [decoyItems, setDecoyItems] = useState((security.decoyLook?.items ?? []).join('\n'));
+  const [decoyHtml, setDecoyHtml] = useState(security.decoyLook?.code.html ?? '');
+  const [decoyCss, setDecoyCss] = useState(security.decoyLook?.code.css ?? '');
+  const [decoyJs, setDecoyJs] = useState(security.decoyLook?.code.js ?? '');
+  const [decoyHideLock, setDecoyHideLock] = useState(security.decoyLook?.hideLock ?? false);
+  // 预览不随输入实时运行（用户代码里的死循环会卡住页面），点按钮才刷新
+  const [previewDoc, setPreviewDoc] = useState('');
+  // 预览宽度：诱饵主要在手机上看，默认手机宽
+  const [previewPhone, setPreviewPhone] = useState(true);
+
+  // 关闭应用锁时 store 会清掉 decoyLook；本地草稿也必须一起清，
+  // 否则再开启锁（或 blur 触发保存）会把旧伪装草稿写回去
+  const [prevEnabled, setPrevEnabled] = useState(security.enabled);
+  if (prevEnabled !== security.enabled) {
+    setPrevEnabled(security.enabled);
+    if (!security.enabled) {
+      setDecoyTemplate('voice');
+      setDecoyTitle('');
+      setDecoySubtitle('');
+      setDecoyItems('');
+      setDecoyHtml('');
+      setDecoyCss('');
+      setDecoyJs('');
+      setDecoyHideLock(false);
+      setPreviewDoc('');
+    }
+  }
 
   const android = isNative;
   const biometricOn = security.biometric.android !== 'none' || security.biometric.web || security.biometric.windows;
@@ -100,6 +153,77 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const toggleLock = (enabled: boolean) => {
     if (enabled) setSetupOpen(true);
     else setDisableOpen(true);
+  };
+
+  /** 保存伪装空间外观（只写本机安全配置；字段裁剪在 state 层完成） */
+  const persistDecoy = (next?: {
+    template?: DecoyTemplate;
+    title?: string;
+    subtitle?: string;
+    items?: string;
+    code?: { html: string; css: string; js: string };
+    hideLock?: boolean;
+  }) => {
+    void setDecoyAppearance({
+      template: next?.template ?? decoyTemplate,
+      title: next?.title ?? decoyTitle,
+      subtitle: next?.subtitle ?? decoySubtitle,
+      items: (next?.items ?? decoyItems).split('\n'),
+      code: next?.code ?? { html: decoyHtml, css: decoyCss, js: decoyJs },
+      hideLock: next?.hideLock ?? decoyHideLock,
+    }).catch(() => toast.error(t('security.changeFailed')));
+  };
+
+  const resetDecoy = () => {
+    setDecoyTemplate('voice');
+    setDecoyTitle('');
+    setDecoySubtitle('');
+    setDecoyItems('');
+    setDecoyHtml('');
+    setDecoyCss('');
+    setDecoyJs('');
+    setDecoyHideLock(false);
+    setPreviewDoc('');
+    void setDecoyAppearance({
+      template: 'voice',
+      title: '',
+      subtitle: '',
+      items: [],
+      code: { html: '', css: '', js: '' },
+      hideLock: false,
+    }).catch(() => toast.error(t('security.changeFailed')));
+  };
+
+  /**
+   * 代码框的键盘约定：Tab 在光标处插入两个空格，Shift+Tab 按浏览器默认
+   * 反向移出焦点，Esc 直接离开代码框——保证不会形成键盘陷阱（WCAG 2.1.2）。
+   */
+  const insertTab = (
+    e: ReactKeyboardEvent<HTMLTextAreaElement>,
+    value: string,
+    setValue: (next: string) => void,
+  ) => {
+    if (e.key === 'Escape') {
+      e.currentTarget.blur();
+      return;
+    }
+    if (e.key !== 'Tab' || e.shiftKey) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    setValue(`${value.slice(0, start)}  ${value.slice(end)}`);
+    requestAnimationFrame(() => {
+      el.selectionStart = el.selectionEnd = start + 2;
+    });
+  };
+
+  /** 用示例代码填满三个输入框（并立即保存） */
+  const loadDecoySample = () => {
+    setDecoyHtml(DECOY_CODE_SAMPLE.html);
+    setDecoyCss(DECOY_CODE_SAMPLE.css);
+    setDecoyJs(DECOY_CODE_SAMPLE.js);
+    persistDecoy({ code: { ...DECOY_CODE_SAMPLE } });
   };
 
   const enableBiometric = async () => {
@@ -184,12 +308,20 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   return (
     <SettingsSubPage title={t('security.title')} onBack={onBack}>
       <SettingsSection icon={LockKeyhole} title={t('security.appLock')}>
-        <SettingRow label={t('security.appLock')} desc={t('security.appLockDesc')}>
+        <SettingRow
+          label={(
+            <InfoTip
+              label={t('security.appLock')}
+              text={`${t('security.appLockDesc')}\n\n${t('security.localOnly')}`}
+              wide
+            />
+          )}
+        >
           <Switch aria-label={t('security.appLock')} checked={security.enabled} onCheckedChange={toggleLock} />
         </SettingRow>
         {security.enabled && (
           <>
-            <SettingRow label={t('security.changePin')} desc={t('security.changePinDesc')}>
+            <SettingRow label={<InfoTip label={t('security.changePin')} text={t('security.changePinDesc')} />}>
               <button
                 type="button"
                 onClick={() => setChangePinOpen(true)}
@@ -198,7 +330,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                 {t('security.changePin')}
               </button>
             </SettingRow>
-            <SettingRow label={t('security.lockNow')} desc={t('security.lockNowDesc')}>
+            <SettingRow label={<InfoTip label={t('security.lockNow')} text={t('security.lockNowDesc')} />}>
               <button
                 type="button"
                 onClick={() => void lockNowSafely()}
@@ -212,10 +344,17 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       </SettingsSection>
 
       {security.enabled && (
-        <SettingsSection icon={ShieldAlert} title={t('security.duressSection')}>
+        <SettingsSection
+        icon={ShieldAlert}
+        title={<InfoTip label={t('security.duressSection')} text={t('security.duressNotice')} wide />}
+      >
           <SettingRow
-            label={t('security.duressPin')}
-            desc={security.hasDuressPin ? t('security.duressStatusOn') : t('security.duressStatusOff')}
+            label={(
+              <InfoTip
+                label={t('security.duressPin')}
+                text={security.hasDuressPin ? t('security.duressStatusOn') : t('security.duressStatusOff')}
+              />
+            )}
           >
             <div className="flex items-center gap-2">
               <button
@@ -237,7 +376,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </div>
           </SettingRow>
           {security.hasDuressPin && (
-            <SettingRow label={t('security.duressWipe')} desc={t('security.duressWipeDesc')}>
+            <SettingRow label={<InfoTip label={t('security.duressWipe')} text={t('security.duressWipeDesc')} />}>
               <Switch
                 aria-label={t('security.duressWipe')}
                 checked={security.duressWipe}
@@ -248,15 +387,244 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
               />
             </SettingRow>
           )}
-          <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.duressNotice')}</p>
+        </SettingsSection>
+      )}
+
+      {security.enabled && (
+        <SettingsSection
+          icon={VenetianMask}
+          title={(
+            <InfoTip
+              label={t('security.decoyLookSection')}
+              text={`${t('security.decoyLookDesc')}\n\n${t('security.decoyCodeHint')}`}
+              wide
+            />
+          )}
+        >
+          <SettingRow label={t('security.decoyTemplate')} stacked>
+            <div className="flex flex-wrap gap-1.5">
+              {DECOY_TEMPLATE_OPTIONS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    setDecoyTemplate(option);
+                    persistDecoy({ template: option });
+                  }}
+                  className={cn(
+                    'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                    decoyTemplate === option ? 'bg-accent text-on-accent' : 'bg-surface-hi text-ink-2',
+                  )}
+                >
+                  {t(DECOY_TEMPLATE_LABEL[option])}
+                </button>
+              ))}
+            </div>
+          </SettingRow>
+
+          <SettingRow label={<InfoTip label={t('security.decoyHideLock')} text={t('security.decoyHideLockDesc')} />}>
+            <Switch
+              aria-label={t('security.decoyHideLock')}
+              checked={decoyHideLock}
+              onCheckedChange={(value) => {
+                setDecoyHideLock(value);
+                persistDecoy({ hideLock: value });
+              }}
+            />
+          </SettingRow>
+
+          {decoyTemplate === 'custom' ? (
+            <>
+              <SettingRow label={t('security.decoyCodeHtml')} stacked>
+                <textarea
+                  value={decoyHtml}
+                  onChange={(e) => setDecoyHtml(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={6}
+                  spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyHtml, setDecoyHtml)}
+                  placeholder={'<h1>我的备忘录</h1>\n<p>今天也要加油。</p>'}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyHtml.length > MAX_DECOY_CODE.html ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyHtml.length} / {MAX_DECOY_CODE.html}
+                </p>
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodeCss')} stacked>
+                <textarea
+                  value={decoyCss}
+                  onChange={(e) => setDecoyCss(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={5}
+                  spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyCss, setDecoyCss)}
+                  placeholder={'body { font-family: sans-serif; padding: 24px; background: #faf7f2; color: #222; }'}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyCss.length > MAX_DECOY_CODE.css ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyCss.length} / {MAX_DECOY_CODE.css}
+                </p>
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodeJs')} stacked>
+                <textarea
+                  value={decoyJs}
+                  onChange={(e) => setDecoyJs(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={5}
+                  spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyJs, setDecoyJs)}
+                  placeholder={"console.log('hello');"}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyJs.length > MAX_DECOY_CODE.js ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyJs.length} / {MAX_DECOY_CODE.js}
+                </p>
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodePreview')} stacked>
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                      // 预览用与服务端一致的限制（截断 / 去空 / 条数上限），
+                      // 避免「预览正常、保存后不同」的错觉
+                      const normalized = normalizeDecoyLook({
+                        template: decoyTemplate,
+                        title: decoyTitle,
+                        subtitle: decoySubtitle,
+                        items: decoyItems.split('\n'),
+                        code: { html: decoyHtml, css: decoyCss, js: decoyJs },
+                        hideLock: decoyHideLock,
+                      });
+                      setPreviewDoc(buildDecoyDocument(
+                        normalized?.code ?? { html: '', css: '', js: '' },
+                        decoyThemeVars(),
+                      ));
+                    }}
+                      className="rounded-full bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
+                    >
+                      {t('security.decoyCodePreview')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={loadDecoySample}
+                      className="rounded-full bg-surface-hi px-3 py-1.5 text-xs font-medium text-ink-2"
+                    >
+                      {t('security.decoyCodeSample')}
+                    </button>
+                    <div className="ml-auto flex items-center rounded-full bg-surface-hi p-0.5" role="group">
+                      <button
+                        type="button"
+                        aria-pressed={previewPhone}
+                        onClick={() => setPreviewPhone(true)}
+                        className={cn(
+                          'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          previewPhone ? 'bg-card text-ink shadow-sm' : 'text-ink-2',
+                        )}
+                      >
+                        {t('security.decoyPreviewPhone')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={!previewPhone}
+                        onClick={() => setPreviewPhone(false)}
+                        className={cn(
+                          'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          !previewPhone ? 'bg-card text-ink shadow-sm' : 'text-ink-2',
+                        )}
+                      >
+                        {t('security.decoyPreviewDesktop')}
+                      </button>
+                    </div>
+                  </div>
+                  {previewDoc && (
+                    <div
+                      className={cn(
+                        'mx-auto w-full overflow-hidden rounded-xl border border-line bg-white transition-[max-width]',
+                        previewPhone ? 'max-w-[320px]' : 'max-w-full',
+                      )}
+                    >
+                      <iframe
+                        title={t('security.decoyCodePreview')}
+                        sandbox="allow-scripts"
+                        referrerPolicy="no-referrer"
+                        srcDoc={previewDoc}
+                        className="h-64 w-full border-0 bg-white"
+                      />
+                    </div>
+                  )}
+                </div>
+              </SettingRow>
+            </>
+          ) : (
+            <>
+              <SettingRow label={t('security.decoyTitleLabel')} stacked>
+                <input
+                  value={decoyTitle}
+                  onChange={(e) => setDecoyTitle(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  maxLength={40}
+                  placeholder={decoyDefaultTitle(decoyTemplate)}
+                  className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                />
+              </SettingRow>
+
+              <SettingRow label={t('security.decoySubtitleLabel')} stacked>
+                <input
+                  value={decoySubtitle}
+                  onChange={(e) => setDecoySubtitle(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  maxLength={60}
+                  placeholder={decoyDefaultSubtitle(decoyTemplate)}
+                  className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                />
+              </SettingRow>
+
+              {decoyTemplate !== 'voice' && (
+                <SettingRow label={t('security.decoyItemsLabel')} stacked>
+                  <textarea
+                    value={decoyItems}
+                    onChange={(e) => setDecoyItems(e.target.value)}
+                    onBlur={() => persistDecoy()}
+                    rows={4}
+                    placeholder={decoyDefaultItems(decoyTemplate).join('\n')}
+                    className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 text-sm leading-relaxed text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                  />
+                </SettingRow>
+              )}
+            </>
+          )}
+
+          <SettingRow label={t('security.decoyReset')}>
+            <button
+              type="button"
+              onClick={resetDecoy}
+              className="rounded-full bg-surface-hi px-3 py-1.5 text-xs font-medium text-ink-2"
+            >
+              {t('security.decoyReset')}
+            </button>
+          </SettingRow>
         </SettingsSection>
       )}
 
       {security.enabled && (
         <SettingsSection icon={Fingerprint} title={t('security.unlockSection')}>
           <SettingRow
-            label={t('security.biometric')}
-            desc={availability ? biometricLabel(availability) : t('security.biometricUnavailable')}
+            label={(
+              <InfoTip
+                label={t('security.biometric')}
+                text={availability ? biometricLabel(availability) : t('security.biometricUnavailable')}
+              />
+            )}
           >
             <Switch
               aria-label={t('security.biometric')}
@@ -270,8 +638,12 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
           </SettingRow>
 
           <SettingRow
-            label={t('security.recoveryCode')}
-            desc={security.hasRecovery ? t('security.recoverySet') : t('security.recoveryNotSet')}
+            label={(
+              <InfoTip
+                label={t('security.recoveryCode')}
+                text={security.hasRecovery ? t('security.recoverySet') : t('security.recoveryNotSet')}
+              />
+            )}
           >
             <button
               type="button"
@@ -283,7 +655,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </button>
           </SettingRow>
 
-          <SettingRow label={t('security.autoLock')} desc={t('security.autoLockDesc')}>
+          <SettingRow label={<InfoTip label={t('security.autoLock')} text={t('security.autoLockDesc')} />}>
             <span className="text-xs font-medium text-ink-2">{t('security.fiveMinutes')}</span>
           </SettingRow>
         </SettingsSection>
@@ -291,7 +663,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
 
       {security.enabled && (
         <SettingsSection icon={EyeOff} title={t('security.privacyScreen')}>
-          <SettingRow label={t('security.backgroundMask')} desc={t('security.backgroundMaskDesc')}>
+          <SettingRow label={<InfoTip label={t('security.backgroundMask')} text={t('security.backgroundMaskDesc')} />}>
             <Switch
               aria-label={t('security.backgroundMask')}
               checked={security.privacy.backgroundMask}
@@ -299,7 +671,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             />
           </SettingRow>
           {android && (
-            <SettingRow label={t('security.secureScreen')} desc={t('security.secureScreenDesc')}>
+            <SettingRow label={<InfoTip label={t('security.secureScreen')} text={t('security.secureScreenDesc')} />}>
               <Switch
                 aria-label={t('security.secureScreen')}
                 checked={security.privacy.secureScreen}
@@ -312,7 +684,16 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
 
       {security.enabled && android && (
         <SettingsSection icon={Smartphone} title={t('security.discreetMode')}>
-          <SettingRow label={t('security.discreetMode')} desc={t('security.discreetModeDesc')} stacked>
+          <SettingRow
+            label={(
+              <InfoTip
+                label={t('security.discreetMode')}
+                text={`${t('security.discreetModeDesc')}\n\n${t('security.discreetNotificationOff')}`}
+                wide
+              />
+            )}
+            stacked
+          >
             <Select
               value={security.discreet}
               onValueChange={(value) => setPendingPreset(value as DiscreetPreset)}
@@ -331,15 +712,9 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-2 text-[11px] leading-relaxed text-ink-2">{t('security.discreetNotificationOff')}</p>
           </SettingRow>
         </SettingsSection>
       )}
-
-      <div className="flex items-center gap-2 px-1 text-[11px] leading-relaxed text-ink-2">
-        <Shield size={13} className="shrink-0" />
-        <span>{t('security.localOnly')}</span>
-      </div>
 
       <LockSetupDialog open={setupOpen} onClose={() => setSetupOpen(false)} />
       <DisableLockDialog open={disableOpen} onClose={() => setDisableOpen(false)} />

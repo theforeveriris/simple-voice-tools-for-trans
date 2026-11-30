@@ -7,6 +7,10 @@
  *
  * 视觉只使用主题令牌（surface / card / accent / ink），深浅模式与
  * 各种预设配色都能直接适配；动画遵循 prefers-reduced-motion。
+ *
+ * 动效说明：时长字面量（0.18/0.2/0.5s 等）为本彩蛋私有节奏，不走
+ * MOTION token——按 RESEARCH-MOTION-M3.md 的约定，一次性彩蛋豁免
+ * 全局 token 收敛；如需复用请先提升为 token。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';

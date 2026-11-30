@@ -21,6 +21,7 @@ import {
 } from '@/lib/voiceExpression';
 import type { AnalysisRecord } from '@/types';
 import { InfoTip } from '../settings/InfoTip';
+import { useStore } from '@/store/useStore';
 
 /** 标记色：中性用中灰（BAND_COLORS.transition 近黑，深色主题下会与卡片融在一起） */
 const ZONE_DOT: Record<VoiceExpressionZone, string> = {
@@ -43,6 +44,7 @@ const REFERENCE_ROWS: [VoiceExpressionZone, DictKey][] = [
 
 export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
   useI18n();
+  const goal = useStore((s) => s.settings.userGoal);
   const { stats } = record;
   // 逐帧共振峰（有声帧且 F1/F2 同帧检出）→ 元音归一
   const frames = useMemo(() => {
@@ -66,6 +68,20 @@ export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
   });
   if (!result) return null;
 
+  // 训练方向为男性化（FtM）时翻转计分轴：分数越高 = 越接近男性参考。
+  // 标尺、子分与提示文案同步翻转，保持「分数高 = 更符合训练方向」的一致读法；
+  // 声区徽标仍描述声音本身（男性化参考 / 中性 / 女性化参考），不随方向翻转。
+  const mirrored = goal === 'ftm';
+  const score = mirrored ? 100 - result.score : result.score;
+  const pitchScore = mirrored ? 100 - result.pitchScore : result.pitchScore;
+  const resonanceScore = result.resonanceScore == null
+    ? null
+    : mirrored ? 100 - result.resonanceScore : result.resonanceScore;
+  const tipText = [
+    t(mirrored ? 'analysis.expressionTipFtm' : 'analysis.expressionTip'),
+    t('analysis.expressionNote'),
+  ].join('\n\n');
+
   const zoneLabel = t(ZONE_LABEL_KEY[result.zone]);
   // 短样本保留一位小数，避免 <0.5 秒时显示成「0 秒」
   const voicedLabel = result.voicedSeconds >= 10
@@ -83,7 +99,7 @@ export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
         <span className="text-xs font-semibold text-ink">{t('analysis.expressionTitle')}</span>
         <InfoTip
           label=""
-          text={`${t('analysis.expressionTip')}\n\n${t('analysis.expressionNote')}`}
+          text={tipText}
         />
         <span className="ml-auto rounded-full bg-surface-hi px-2 py-0.5 text-[10px] font-medium text-ink-2">
           {zoneLabel}
@@ -91,21 +107,24 @@ export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
       </div>
 
       <div className="flex items-end gap-1.5 px-0.5">
-        <span className="text-3xl font-semibold leading-none tabular-nums text-ink">{result.score}</span>
+        <span className="text-3xl font-semibold leading-none tabular-nums text-ink">{score}</span>
         <span className="pb-0.5 text-[11px] text-ink-2">/ 100</span>
       </div>
 
-      {/* 双极标尺：左男右女，刻度在 33 / 67（与三档边界一致） */}
+      {/* 双极标尺：默认左男右女，刻度在 33 / 67（与三档边界一致）；
+          男性化训练方向时整体镜像（左女右男），让「分数高 = 更男性化」 */}
       <div
         className="mt-3"
         role="img"
-        aria-label={`${t('analysis.expressionScore')} ${result.score}/100 — ${zoneLabel}`}
+        aria-label={`${t('analysis.expressionScore')} ${score}/100 — ${zoneLabel}`}
       >
         <div className="relative h-2.5">
           <div
             className="absolute inset-0 overflow-hidden rounded-full"
             style={{
-              background: `linear-gradient(90deg, ${BAND_COLORS.male}66 0%, ${BAND_COLORS.transition}33 50%, ${BAND_COLORS.female}66 100%)`,
+              background: mirrored
+                ? `linear-gradient(90deg, ${BAND_COLORS.female}66 0%, ${BAND_COLORS.transition}33 50%, ${BAND_COLORS.male}66 100%)`
+                : `linear-gradient(90deg, ${BAND_COLORS.male}66 0%, ${BAND_COLORS.transition}33 50%, ${BAND_COLORS.female}66 100%)`,
             }}
           >
             <span className="absolute inset-y-0 left-1/3 w-px bg-white/60" />
@@ -113,7 +132,7 @@ export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
           </div>
           <span
             className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/80 shadow-sm"
-            style={{ left: `${result.score}%`, background: ZONE_DOT[result.zone] }}
+            style={{ left: `${score}%`, background: ZONE_DOT[result.zone] }}
           />
         </div>
       </div>
@@ -121,12 +140,12 @@ export function VoiceExpressionCard({ record }: { record: AnalysisRecord }) {
       <div className="mt-3 grid grid-cols-3 gap-2">
         <div className="rounded-2xl bg-surface-hi/60 px-3 py-2">
           <p className="text-[10px] text-ink-2">{t('analysis.expressionPitch')}</p>
-          <p className="text-sm font-semibold tabular-nums text-ink">{result.pitchScore}</p>
+          <p className="text-sm font-semibold tabular-nums text-ink">{pitchScore}</p>
           <p className="tabular-nums text-[10px] text-ink-2">{Math.round(stats.medianF0)} Hz</p>
         </div>
         <div className="rounded-2xl bg-surface-hi/60 px-3 py-2">
           <p className="text-[10px] text-ink-2">{t('analysis.expressionResonance')}</p>
-          <p className="text-sm font-semibold tabular-nums text-ink">{result.resonanceScore ?? '—'}</p>
+          <p className="text-sm font-semibold tabular-nums text-ink">{resonanceScore ?? '—'}</p>
           <p className="truncate text-[10px] text-ink-2">
             {resonanceDetail ?? t('analysis.expressionNoResonance')}
           </p>

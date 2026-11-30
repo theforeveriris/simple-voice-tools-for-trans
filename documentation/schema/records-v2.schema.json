@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://theforeveriris.github.io/simple-voice-tools-for-trans/schema/records-v2.schema.json",
   "title": "Simple Voice Tool for Trans records export (v2)",
-  "description": "Simple Voice Tool for Trans 的记录导出/备份 JSON 开放格式。app 内「导出 JSON」「完整备份 ZIP 内的 records.json」「GitHub 云备份」共用此格式。外部工具（Praat 脚本、语音学工具链、数据管道）可按此 Schema 读取或生成。",
+  "description": "Simple Voice Tool for Trans 的记录导出/备份 JSON 开放格式。app 内「导出 JSON」「完整备份 ZIP 内的 records.json」共用此格式。外部工具（Praat 脚本、语音学工具链、数据管道）可按此 Schema 读取或生成。",
   "type": "object",
   "required": ["records"],
   "properties": {

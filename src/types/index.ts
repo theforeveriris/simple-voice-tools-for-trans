@@ -403,6 +403,14 @@ export interface AppSettings {
   mobileSpark: boolean;
   /** 删除历史记录时的收起淡出动画（Telegram 消息式；关闭后立即移除） */
   deleteAnimation: boolean;
+  /** 分析页英雄区数字的 0→值滚动入场（关闭后直接显示结果） */
+  motionCountUp: boolean;
+  /** 页签切换时新页面的淡入上移（关闭后直接切换） */
+  motionPage: boolean;
+  /** 主题切换的圆形揭示过渡（View Transitions；关闭后即时切换） */
+  motionThemeReveal: boolean;
+  /** 解锁时的圆形揭幕（关闭后直接切换；伪装模式始终直接切换） */
+  motionUnlockReveal: boolean;
   /* ---------- 配置子页面扩展 ---------- */
   /** 回放倍速（0.5 / 0.75 / 1 / 1.5） */
   playbackRate: number;
@@ -434,10 +442,6 @@ export interface AppSettings {
   splashScreen: boolean;
   /** 用声日记热力图周起始日：1 = 周一（默认），0 = 周日 */
   diaryWeekStart: 0 | 1;
-  /** GitHub 云备份：用户自己的 OAuth App / GitHub App Client ID（仅存本地） */
-  githubClientId?: string;
-  /** GitHub 云备份：目标私有仓库名 */
-  githubRepo?: string;
   /** 训练靶标：是否启用目标音高区间（测试页叠加目标带 + 达成率统计） */
   targetEnabled: boolean;
   /** 训练靶标：目标区间下限（Hz） */

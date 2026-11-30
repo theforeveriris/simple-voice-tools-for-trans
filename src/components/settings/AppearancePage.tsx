@@ -414,8 +414,45 @@ export function AppearancePage({
             label={<InfoTip label={t('settings.deleteAnimation')} text={t('settings.deleteAnimationDesc')} />}
           >
             <Switch
+              aria-label={t('settings.deleteAnimation')}
               checked={settings.deleteAnimation}
               onCheckedChange={(v) => update({ deleteAnimation: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionCountUp')} text={t('settings.motionCountUpDesc')} />}
+          >
+            <Switch
+              aria-label={t('settings.motionCountUp')}
+              checked={settings.motionCountUp}
+              onCheckedChange={(v) => update({ motionCountUp: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionPage')} text={t('settings.motionPageDesc')} />}
+          >
+            <Switch
+              aria-label={t('settings.motionPage')}
+              checked={settings.motionPage}
+              onCheckedChange={(v) => update({ motionPage: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionThemeReveal')} text={t('settings.motionThemeDesc')} />}
+          >
+            <Switch
+              aria-label={t('settings.motionThemeReveal')}
+              checked={settings.motionThemeReveal}
+              onCheckedChange={(v) => update({ motionThemeReveal: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionUnlockReveal')} text={t('settings.motionUnlockDesc')} />}
+          >
+            <Switch
+              aria-label={t('settings.motionUnlockReveal')}
+              checked={settings.motionUnlockReveal}
+              onCheckedChange={(v) => update({ motionUnlockReveal: v })}
             />
           </SettingRow>
         </SettingsSection>

@@ -46,8 +46,6 @@
 
 ### 2. 云备份 —— 可选功能
 
-- **GitHub 备份**：经 OAuth Device Flow 授权后，备份写入**你自己的**私有仓库；
-  应用只获得你授权的仓库访问令牌，令牌仅存本地。
 - **WebDAV 备份**：备份写入你配置的服务器（如坚果云）。凭据仅存本地。
 - **加密**：开启口令加密后，备份先经 AES-GCM 加密再上传，口令不存储、不发送。
   未开加密时备份为明文 ZIP，请自行评估托管端可信度。
@@ -104,7 +102,7 @@ configure — the AI assistant additionally sends your chat text and the long-te
 memories it selects, and AI translation sends UI strings, the target language and
 your glossary; opening an empty assistant with a configured endpoint and records
 also sends one automatic quick-prompt request (recent statistics + training goal,
-possible small API cost), (b) back up to **your own** GitHub repo or WebDAV server (optional
+possible small API cost), (b) back up to **your own** WebDAV server (optional
 passphrase encryption before upload), (c) transfer records directly to another
 device on the same Wi-Fi via LAN sync, or (d) the app checks GitHub Releases for
 updates (no user data attached). No analytics, no ads, no crash reporting. You can

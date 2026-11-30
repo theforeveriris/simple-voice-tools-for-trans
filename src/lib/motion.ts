@@ -11,8 +11,8 @@ type Bezier = [number, number, number, number];
 
 /** 进入 / 常规位移曲线：快出慢停 */
 export const EASE_ENTER: Bezier = [0.2, 0, 0, 1];
-/** 退出曲线：加速离开，不拖泥带水 */
-export const EASE_EXIT: Bezier = [0.4, 0, 1, 1];
+/** 退出曲线：加速离开（M3 standard.accelerate），不拖泥带水 */
+export const EASE_EXIT: Bezier = [0.3, 0, 1, 1];
 /** 高度收拢 / 布局补位：先快后缓，避免突然停住 */
 export const EASE_SETTLE: Bezier = [0.32, 0.72, 0, 1];
 

@@ -49,6 +49,12 @@ interface HistoryState {
   trash: TrashedRecord<AnalysisRecord>[];
   /** 全量记录条数（含未进入内存视图的部分），用于列表截断提示 */
   totalCount: number;
+  /**
+   * 刚从回收站恢复（撤销删除 / 回收站恢复）的记录 id：
+   * HistoryListItem 据此播放「归位展开」入场动画后调用 markRestoreSeen 清除。
+   * 不持久化，仅本次会话的视觉提示。
+   */
+  restoredIds: Set<string>;
   /** IDB 数据是否已加载完成 */
   ready: boolean;
   /** 应用启动时调用：加载数据 + 旧版迁移 */
@@ -59,6 +65,8 @@ interface HistoryState {
   removeRecord: (id: string) => void;
   /** 从回收站恢复记录（音频仍在）；返回是否持久化成功 */
   restoreTrash: (ids: string[]) => Promise<boolean>;
+  /** 卡片播完归位动画后清除对应 restoredIds 标记 */
+  markRestoreSeen: (id: string) => void;
   /** 永久删除回收站条目（连同音频）；返回是否持久化成功 */
   deleteTrashForever: (ids: string[]) => Promise<boolean>;
   /** 清空回收站；返回是否持久化成功 */
@@ -93,6 +101,7 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
   trash: [],
   totalCount: 0,
   ready: false,
+  restoredIds: new Set<string>(),
 
   hydrate: async () => {
     let loaded: AnalysisRecord[] = [];
@@ -198,8 +207,18 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
       records: dedupeSorted([...restored, ...state.records]),
       totalCount: state.totalCount + restored.length,
       trash: state.trash.filter((item) => !wanted.has(item.id)),
+      restoredIds: new Set([...state.restoredIds, ...restored.map((r) => r.id)]),
     }));
     return true;
+  },
+
+  markRestoreSeen: (id) => {
+    set((state) => {
+      if (!state.restoredIds.has(id)) return state;
+      const next = new Set(state.restoredIds);
+      next.delete(id);
+      return { restoredIds: next };
+    });
   },
 
   deleteTrashForever: async (ids) => {

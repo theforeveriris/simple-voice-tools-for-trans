@@ -101,7 +101,8 @@ test('duress PIN opens the decoy library without real records', async ({ page })
   await duressPins.nth(1).fill('654321');
   await duressPins.nth(2).fill('654321');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Set: entering it opens an empty demo library')).toBeVisible();
+  // 保存后行内出现「删除」按钮；状态文案现在收在标题旁的 ⓘ 浮窗里（与其它子页一致）
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Lock now', exact: true }).click();
   for (const digit of ['6', '5', '4', '3', '2', '1']) {

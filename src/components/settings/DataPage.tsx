@@ -66,7 +66,6 @@ import { PrivacyPanel } from './PrivacyPanel';
 import { LlmRequestLogPage } from './LlmRequestLogPage';
 import { LanSyncSection } from './LanSyncSection';
 import { ImportAudioSection } from './ImportAudioSection';
-import { GithubBackupSection } from './GithubBackupSection';
 import { LocalApiSection } from './LocalApiSection';
 import { BackupEncryptionSection } from './BackupEncryptionSection';
 import { BackupPassphraseDialog } from './BackupPassphraseDialog';
@@ -307,7 +306,7 @@ export function DataPage({
     }
   };
 
-  /** 导出全部记录为 JSON（IndexedDB 全量，不受界面截断影响；与 ZIP/GitHub 备份同一 v2 格式） */
+  /** 导出全部记录为 JSON（IndexedDB 全量，不受界面截断影响；与 ZIP 备份同一 v2 格式） */
   const exportData = async () => {
     const all = await useHistoryStore.getState().getAllRecords();
     if (all.length === 0) {
@@ -681,7 +680,7 @@ export function DataPage({
           )}
         </SettingsSection>
 
-        {/* 云备份加密（GitHub / WebDAV 上传内容 AES-GCM 加密，可选复用于本地备份） */}
+        {/* 云备份加密（WebDAV 上传内容 AES-GCM 加密，可选复用于本地备份） */}
         <BackupEncryptionSection onChanged={refreshAutoBackup} />
 
         {/* WebDAV 同步（自托管网盘 / NAS） */}
@@ -879,9 +878,6 @@ export function DataPage({
             </AlertDialog>
           </SettingRow>
         </SettingsSection>
-
-        {/* GitHub 云备份（原「实验性功能」迁入：备份体系归数据） */}
-        <GithubBackupSection settings={settings} update={update} />
 
         {/* 桌面本地只读 API（仅 Tauri；默认关闭） */}
         <LocalApiSection />

@@ -33,7 +33,7 @@ export interface RecordsPayload {
   records: AnalysisRecord[];
 }
 
-/** 组装备份/导出 JSON（手动导出、ZIP 备份、GitHub 备份共用，版本号单一来源） */
+/** 组装备份/导出 JSON（手动导出、ZIP 备份共用，版本号单一来源） */
 export function buildRecordsPayload(records: AnalysisRecord[]): RecordsPayload {
   return {
     app: APP_ID,

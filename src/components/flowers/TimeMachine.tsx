@@ -186,6 +186,14 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
   const [pDisplay, setPDisplay] = useState(0);
   const rafRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
+  // 画布拖拽的手势状态：触屏需先判定横向意图，避免纵向滚动误改时间轴
+  const pointerScrubRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    scrubbing: boolean;
+    touch: boolean;
+  } | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   /** 录制完成兜底轮询：只在自身回调里 clearInterval 会随卸载永久空转 */
@@ -278,9 +286,23 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
     draw(pRef.current);
   };
 
+  /** 画布拖拽 scrub：指针横坐标映射到进度 0..1（与 SeriesChart crosshair 同一映射方式） */
+  const scrubToPointer = (clientX: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    pRef.current = frac;
+    setPDisplay(frac);
+    draw(frac);
+  };
+
   const record = () => {
     const canvas = canvasRef.current;
     if (!canvas || recorderRef.current) return;
+    // 录制开始前按下的画布手势作废：否则抬手时会暂停播放、把录制卡在 100% 前
+    pointerScrubRef.current = null;
     try {
       const stream = canvas.captureStream(30);
       const mime = ['video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -349,7 +371,66 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
         </div>
       </div>
 
-      <canvas ref={canvasRef} className="block h-[240px] w-full sm:h-[300px]" aria-label={t('timelapse.title')} />
+      <canvas
+        ref={canvasRef}
+        className="block h-[240px] w-full cursor-ew-resize sm:h-[300px]"
+        style={{ touchAction: 'pan-y' }}
+        aria-label={t('timelapse.title')}
+        onPointerDown={(e) => {
+          // 非主键（右键 / 中键）不触发 scrub，也不打断播放
+          if (e.button !== 0) return;
+          // 录制中禁用拖拽：scrub 会暂停播放，而录制结束依赖播放到 100%，
+          // 一旦暂停就永远停在未完成状态（键盘 / 进度条仍可用但同样会停，故统一拦）。
+          if (recorderRef.current) return;
+          const touch = e.pointerType === 'touch';
+          pointerScrubRef.current = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            scrubbing: !touch,
+            touch,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          // 鼠标 / 笔：按下即拖动时间；触屏先等水平意图，避免纵向滚动误改时间轴
+          if (!touch) {
+            scrubToPointer(e.clientX);
+            setPlaying(false);
+          }
+        }}
+        onPointerMove={(e) => {
+          // 录制开始后忽略仍在进行的手势（可能是录制前按下的）
+          if (recorderRef.current) return;
+          const state = pointerScrubRef.current;
+          if (!state || state.id !== e.pointerId) return;
+          if (!state.scrubbing) {
+            const dx = e.clientX - state.startX;
+            const dy = e.clientY - state.startY;
+            // 明确的横向拖动才开始 scrub；纵向（或斜向偏纵）交给浏览器滚动
+            if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+            state.scrubbing = true;
+            setPlaying(false);
+          }
+          scrubToPointer(e.clientX);
+        }}
+        onPointerUp={(e) => {
+          const state = pointerScrubRef.current;
+          if (state && state.id === e.pointerId) {
+            // 手势从录制前延续到录制中：抬手也不能定位 / 暂停
+            if (!recorderRef.current && state.touch && !state.scrubbing) {
+              // 触屏「点一下」也算定位：没有拖动过就在抬手时定位一次
+              scrubToPointer(e.clientX);
+              setPlaying(false);
+            }
+            pointerScrubRef.current = null;
+          }
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
+        onPointerCancel={(e) => {
+          // 浏览器接管纵向滚动时会发 cancel：不改时间轴、不暂停播放
+          if (pointerScrubRef.current?.id === e.pointerId) pointerScrubRef.current = null;
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
+      />
 
       {/* 播放器：播放/暂停 + 进度条 + 速度 + 录制 */}
       <div className="mt-3 flex items-center gap-2.5">
