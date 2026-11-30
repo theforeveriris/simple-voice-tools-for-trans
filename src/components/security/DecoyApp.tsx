@@ -27,6 +27,7 @@ import {
   hasDecoyCode,
 } from '@/lib/security/decoy';
 import { lockNowSafely } from '@/lib/security/manualLock';
+import { readDecoySession, saveDecoyDone, saveDecoyRecords } from '@/lib/security/decoySession';
 import { createDemoRecord } from '@/lib/audio/demo';
 import type { AnalysisRecord } from '@/types';
 import { cn } from '@/lib/utils';
@@ -222,21 +223,33 @@ export function DecoyApp() {
   // 列表模板：未自定义条目时用默认池补足 26 条（跨月伪日期），更像「用过的 app」
   const items = decoyFeed(template === 'custom' ? 'voice' : template, look.items);
 
-  // 语音模板的演示状态
+  // 语音模板的演示状态（内存；会话内跨锁定保留，真实解锁 / 刷新即清）
   const [tab, setTab] = useState<'test' | 'history'>('test');
-  const [records, setRecords] = useState<AnalysisRecord[]>([]);
+  const [records, setRecords] = useState<AnalysisRecord[]>(
+    () => [...readDecoySession().records],
+  );
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  // 待办模板的勾选（内存态，确定性初始值）
-  const [done, setDone] = useState<Set<number>>(
-    () => new Set(items.map((_, index) => index).filter((index) => index % 4 === 2)),
-  );
+  // 待办模板的勾选：会话内有留存则沿用，否则按模板默认的确定性初始值
+  const [done, setDone] = useState<Set<number>>(() => {
+    const saved = readDecoySession().done;
+    if (saved) return new Set(saved);
+    return new Set(items.map((_, index) => index).filter((index) => index % 4 === 2));
+  });
 
   useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => setSeconds((value) => value + 1), 1000);
     return () => clearInterval(timer);
   }, [recording]);
+
+  const toggleDone = (index: number) => {
+    const next = new Set(done);
+    if (next.has(index)) next.delete(index);
+    else next.add(index);
+    setDone(next);
+    saveDecoyDone(next);
+  };
 
   const toggleRecording = () => {
     if (!recording) {
@@ -248,7 +261,9 @@ export function DecoyApp() {
     const record = createDemoRecord();
     record.id = crypto.randomUUID?.() ?? `demo-${Date.now()}`;
     record.createdAt = Date.now();
-    setRecords((all) => [record, ...all]);
+    const next = [record, ...records];
+    setRecords(next);
+    saveDecoyRecords(next);
     setTab('history');
   };
 
@@ -313,12 +328,7 @@ export function DecoyApp() {
           <TasksBody
             items={items}
             done={done}
-            onToggle={(index) => setDone((prev) => {
-              const next = new Set(prev);
-              if (next.has(index)) next.delete(index);
-              else next.add(index);
-              return next;
-            })}
+            onToggle={toggleDone}
           />
         )}
         {template === 'ledger' && <LedgerBody items={items} />}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach } from 'vitest';
 import {
   MAX_DECOY_CODE,
   MAX_DECOY_ITEMS,
@@ -11,6 +11,12 @@ import {
   normalizeDecoyLook,
   stableHash,
 } from './decoy';
+import {
+  readDecoySession,
+  resetDecoySession,
+  saveDecoyDone,
+  saveDecoyRecords,
+} from './decoySession';
 
 describe('normalizeDecoyLook', () => {
   it('非对象返回 null（按未配置处理）', () => {
@@ -103,6 +109,26 @@ describe('hasDecoyCode', () => {
     expect(hasDecoyCode({ html: '   ', css: '\n', js: '\t' })).toBe(false);
     expect(hasDecoyCode({ html: '<p>x</p>', css: '', js: '' })).toBe(true);
     expect(hasDecoyCode({ html: '', css: '', js: '1' })).toBe(true);
+  });
+});
+
+describe('decoySession', () => {
+  beforeEach(() => resetDecoySession());
+
+  it('默认空态', () => {
+    const session = readDecoySession();
+    expect(session.done).toBeNull();
+    expect(session.records).toEqual([]);
+  });
+
+  it('读写勾选与演示录音，重置后清空', () => {
+    saveDecoyDone(new Set([1, 3]));
+    saveDecoyRecords([{ id: 'demo-1' } as never]);
+    expect(readDecoySession().done).toEqual([1, 3]);
+    expect(readDecoySession().records).toHaveLength(1);
+    resetDecoySession();
+    expect(readDecoySession().done).toBeNull();
+    expect(readDecoySession().records).toEqual([]);
   });
 });
 

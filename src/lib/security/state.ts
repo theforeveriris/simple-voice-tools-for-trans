@@ -48,6 +48,7 @@ import {
   setDiscreetHint,
 } from './store';
 import { normalizeDecoyLook } from './decoy';
+import { resetDecoySession } from './decoySession';
 import { AUTO_LOCK_MS } from './attempts';
 import type {
   AttemptState,
@@ -256,6 +257,8 @@ function unlockSuccess(asDecoy = false): void {
   decoy = asDecoy;
   clearHidden();
   markUnlocked(Date.now(), asDecoy);
+  // 真实解锁：清掉诱饵会话的内存痕迹（勾选 / 演示录音），不跨到真实会话
+  if (!asDecoy) resetDecoySession();
   emit();
 }
 
@@ -389,10 +392,12 @@ export async function disableLock(
     pin: null,
     recovery: null,
     duress: null,
+    decoyLook: null,
     biometric: defaultBiometric(),
     discreet: { preset: 'normal' },
     updatedAt: Date.now(),
   };
+  resetDecoySession();
   if (hadDiscreet) {
     setDiscreetHint('normal');
     await applyDiscreetPreset('normal');
