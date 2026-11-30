@@ -418,6 +418,38 @@ export function AppearancePage({
               onCheckedChange={(v) => update({ deleteAnimation: v })}
             />
           </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionCountUp')} text={t('settings.motionCountUpDesc')} />}
+          >
+            <Switch
+              checked={settings.motionCountUp}
+              onCheckedChange={(v) => update({ motionCountUp: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionPage')} text={t('settings.motionPageDesc')} />}
+          >
+            <Switch
+              checked={settings.motionPage}
+              onCheckedChange={(v) => update({ motionPage: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionThemeReveal')} text={t('settings.motionThemeDesc')} />}
+          >
+            <Switch
+              checked={settings.motionThemeReveal}
+              onCheckedChange={(v) => update({ motionThemeReveal: v })}
+            />
+          </SettingRow>
+          <SettingRow
+            label={<InfoTip label={t('settings.motionUnlockReveal')} text={t('settings.motionUnlockDesc')} />}
+          >
+            <Switch
+              checked={settings.motionUnlockReveal}
+              onCheckedChange={(v) => update({ motionUnlockReveal: v })}
+            />
+          </SettingRow>
         </SettingsSection>
 
         {/* 图表与显示：外观类显示选项 + 图表与回放（原「配置 · 图表与回放」并入此处，

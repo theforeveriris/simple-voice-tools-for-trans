@@ -13,6 +13,7 @@ import { Music2, Sparkles } from 'lucide-react';
 import { freqToNote, bandOf, BAND_COLORS, getBandRanges } from '@/constants';
 import { formatClock } from '@/lib/utils';
 import { localeTag, t } from '@/i18n';
+import { useStore } from '@/store/useStore';
 import type { AnalysisRecord } from '@/types';
 
 /* ------------------------------- 音域标尺 ------------------------------- */
@@ -87,17 +88,20 @@ const COUNTUP_DURATION_MS = 700;
 
 function useCountUp(target: number | null, decimals: number): string | null {
   const reduce = useReducedMotion() ?? false;
-  // 进度 0→1；reduce 或页面不可见时直接从 1 起（显示终值）——
+  // 用户可在 设置 → 外观 → 动效 关闭数字滚动
+  const enabled = useStore((s) => s.settings.motionCountUp);
+  const off = reduce || !enabled;
+  // 进度 0→1；reduce / 关闭开关 / 页面不可见时直接从 1 起（显示终值）——
   // 后台标签页 rAF 被浏览器暂停，滚动了就永远停在 0。
   // StrictMode 兼容：cleanup 取消 rAF 后二次 setup 重新调度（幂等推进）。
   const [progress, setProgress] = useState(() => (
-    reduce || document.visibilityState === 'hidden' ? 1 : 0
+    off || document.visibilityState === 'hidden' ? 1 : 0
   ));
-  const progressRef = useRef(reduce ? 1 : 0);
+  const progressRef = useRef(off ? 1 : 0);
   const finished = useRef(false);
 
   useEffect(() => {
-    if (target == null || reduce || finished.current) return;
+    if (target == null || off || finished.current) return;
     const duration = COUNTUP_DURATION_MS;
     let raf = 0;
     let last: number | null = null;
@@ -126,9 +130,10 @@ function useCountUp(target: number | null, decimals: number): string | null {
       cancelAnimationFrame(raf);
       window.clearTimeout(stallTimer);
     };
-  }, [target, reduce]);
+  }, [target, off]);
 
   if (target == null) return null;
+  if (off) return target.toFixed(decimals);
   // ease-out 快出慢停，与 EASE_ENTER 观感一致
   const eased = 1 - (1 - progress) ** 3;
   return (target * eased).toFixed(decimals);

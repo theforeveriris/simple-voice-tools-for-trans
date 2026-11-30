@@ -128,6 +128,7 @@ function App() {
   const prideFlag = useStore((s) => s.settings.prideFlag);
   const theme = useStore((s) => s.settings.theme);
   const navStyle = useStore((s) => s.settings.navStyle);
+  const motionPage = useStore((s) => s.settings.motionPage);
   const aiWorkspace = navStyle === 'ai';
   const addRecord = useHistoryStore((s) => s.addRecord);
   const setCurrentAnalysis = useStore((s) => s.setCurrentAnalysis);
@@ -314,8 +315,9 @@ function App() {
       const key = `${theme}|${huePreset}|${prideFlag}|${dark}`;
       const prev = appliedThemeKeyRef.current;
       appliedThemeKeyRef.current = key;
-      // 首次挂载无旧状态可过渡；key 不变（仅色相微调）直接应用
-      if (prev !== null && prev !== key) smoothThemeChange(applyNow);
+      // 首次挂载无旧状态可过渡；key 不变（仅色相微调）直接应用；
+      // 用户关闭「主题切换揭示」时同样直接切换
+      if (prev !== null && prev !== key && useStore.getState().settings.motionThemeReveal) smoothThemeChange(applyNow);
       else applyNow();
     };
     applyIfNeeded();
@@ -500,9 +502,9 @@ function App() {
           */}
           <motion.div
             key={displayedTab}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={MOTION.page}
+            initial={motionPage ? { opacity: 0, y: 12 } : false}
+            animate={motionPage ? { opacity: 1, y: 0 } : undefined}
+            transition={motionPage ? MOTION.page : undefined}
           >
             <PageErrorBoundary pageKey={displayedTab}>
               {displayedTab === 'test' && <TestPage />}
