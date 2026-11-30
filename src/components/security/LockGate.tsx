@@ -5,8 +5,8 @@
  * 解锁揭幕：锁定屏会多留一帧（showLock），先把「锁定屏」交给 View
  * Transitions 拍旧快照，再在回调里同步提交卸载——旧快照（锁屏）保持
  * 不动、新快照（主界面）以解锁按压点为圆心扩散覆盖（svt-theme-reveal，
- * 420ms）。不支持 API / reduced-motion / 伪装（discreet）模式时直接切换——
- * 伪装场景绝不能有动画痕迹。
+ * 420ms）。不支持 API / reduced-motion / 伪装（discreet）或诱饵模式时直接切换——
+ * 伪装场景绝不能有动画痕迹；重新上锁会作废未完成的解锁回调并立即盖住内容。
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -36,27 +36,35 @@ export function LockGate({ children }: { children: ReactNode }) {
     if (security.locked) setShowLock(true);
   }
   const wasLocked = useRef(false);
+  // 解锁揭幕的「代币」：重新上锁（自动锁定等）会立刻作废未完成的解锁回调，
+  // 防止迟到的 View Transition 回调把锁屏揭掉、露出真实内容
+  const unlockTokenRef = useRef(0);
 
   useEffect(() => {
     if (security.locked) {
+      unlockTokenRef.current += 1;
       wasLocked.current = true;
       return;
     }
     if (!wasLocked.current || !showLock) return;
     wasLocked.current = false;
-    // 关闭「解锁揭幕」或伪装（discreet）模式下不揭幕：
-    // 动画本身会暴露「这里藏着东西」
-    if (!revealEnabled || security.discreet !== 'normal') {
+    // 关闭「解锁揭幕」、伪装（discreet）模式或正在进入诱饵库时不揭幕：
+    // 动画本身会暴露「这里藏着东西」，诱饵则要求零动画痕迹
+    if (!revealEnabled || security.discreet !== 'normal' || security.decoy) {
       // 让出一帧再切，避免在 effect 里同步 setState 触发级联渲染
       const raf = requestAnimationFrame(() => setShowLock(false));
       return () => cancelAnimationFrame(raf);
     }
     // 关键：过渡开始时锁屏仍在 DOM 里，旧快照才是锁屏；
     // flushSync 保证回调用同步提交卸载，浏览器随后拍新快照（主界面）。
+    const token = unlockTokenRef.current + 1;
+    unlockTokenRef.current = token;
     smoothTransition(() => {
-      flushSync(() => setShowLock(false));
+      flushSync(() => {
+        if (unlockTokenRef.current === token) setShowLock(false);
+      });
     });
-  }, [security.locked, security.discreet, revealEnabled, showLock]);
+  }, [security.locked, security.discreet, security.decoy, revealEnabled, showLock]);
 
   // 锁定或进入诱饵库时停掉桌面本地 API，避免只读服务继续把真实快照暴露在本机端口上
   useEffect(() => {
@@ -69,7 +77,9 @@ export function LockGate({ children }: { children: ReactNode }) {
   if (!security.ready) {
     return <div className="fixed inset-0 bg-surface" aria-hidden />;
   }
-  if (showLock) {
+  if (showLock || security.locked) {
+    // 渲染层的兜底：即使状态竞争漏掉一次 setShowLock(true)，
+    // 只要 security.locked 为真就绝不渲染主界面
     return <LockScreen />;
   }
   // 第二 PIN：只渲染独立的空演示界面，不挂载主应用页面 / store
