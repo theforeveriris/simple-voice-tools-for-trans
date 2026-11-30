@@ -89,14 +89,17 @@ function DocList({ docs, onOpen }: { docs: OpenDoc[]; onOpen: (doc: OpenDoc) => 
   );
 }
 
-/** 开发者与贡献者名单（头像取 GitHub，点击跳转其主页；新贡献者追加到对应数组即可） */
-const DEVELOPERS = [{ name: '鸢尾 theforeveriris', handle: 'theforeveriris' }];
+/** 开发者与贡献者名单（头像优先用 public/avatars 内置文件，缺失时回退 GitHub；点击跳转其主页） */
+const DEVELOPERS = [{ name: '鸢尾 theforeveriris', handle: 'theforeveriris', avatar: 'theforeveriris.jpg' }];
 const CONTRIBUTORS = [
-  { name: 'HuLunTunTao', handle: 'HuLunTunTao' },
-  { name: 'OmachiriManbu', handle: 'omajili-manbu' },
+  { name: 'HuLunTunTao', handle: 'HuLunTunTao', avatar: 'HuLunTunTao.jpg' },
+  { name: 'OmachiriManbu', handle: 'omajili-manbu', avatar: 'omajili-manbu.jpg' },
 ];
 
-function PersonRow({ person, roleKey }: { person: { name: string; handle: string }; roleKey: 'role.developer' | 'role.contributor' }) {
+function PersonRow({ person, roleKey }: {
+  person: { name: string; handle: string; avatar?: string };
+  roleKey: 'role.developer' | 'role.contributor';
+}) {
   return (
     <a
       href={`https://github.com/${person.handle}`}
@@ -107,9 +110,13 @@ function PersonRow({ person, roleKey }: { person: { name: string; handle: string
       <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-accent-soft">
         <span className="text-sm font-semibold text-on-accent-soft" aria-hidden>{person.name[0]}</span>
         <img
-          src={`https://github.com/${person.handle}.png?size=80`}
+          // 内置头像随应用包分发，离线可用、无第三方请求（GitHub 头像直链在部分网络下很慢）
+          src={person.avatar
+            ? `${import.meta.env.BASE_URL}avatars/${person.avatar}`
+            : `https://github.com/${person.handle}.png?size=80`}
           alt=""
           loading="lazy"
+          decoding="async"
           className="absolute inset-0 size-full object-cover"
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
         />
