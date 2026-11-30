@@ -10,7 +10,6 @@ import {
   Fingerprint,
   KeyRound,
   LockKeyhole,
-  Shield,
   ShieldAlert,
   Smartphone,
   VenetianMask,
@@ -65,6 +64,7 @@ import {
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { SELECT_TRIGGER_CLASS, SettingsSection, SettingRow, SettingsSubPage } from './rows';
+import { InfoTip } from './InfoTip';
 import { ChangePinDialog, DisableLockDialog, LockSetupDialog, RecoveryCodeDialog } from '@/components/security/SecurityDialogs';
 import { DuressPinDialog } from '@/components/security/DuressPinDialog';
 
@@ -281,12 +281,20 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   return (
     <SettingsSubPage title={t('security.title')} onBack={onBack}>
       <SettingsSection icon={LockKeyhole} title={t('security.appLock')}>
-        <SettingRow label={t('security.appLock')} desc={t('security.appLockDesc')}>
+        <SettingRow
+          label={(
+            <InfoTip
+              label={t('security.appLock')}
+              text={`${t('security.appLockDesc')}\n\n${t('security.localOnly')}`}
+              wide
+            />
+          )}
+        >
           <Switch aria-label={t('security.appLock')} checked={security.enabled} onCheckedChange={toggleLock} />
         </SettingRow>
         {security.enabled && (
           <>
-            <SettingRow label={t('security.changePin')} desc={t('security.changePinDesc')}>
+            <SettingRow label={<InfoTip label={t('security.changePin')} text={t('security.changePinDesc')} />}>
               <button
                 type="button"
                 onClick={() => setChangePinOpen(true)}
@@ -295,7 +303,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                 {t('security.changePin')}
               </button>
             </SettingRow>
-            <SettingRow label={t('security.lockNow')} desc={t('security.lockNowDesc')}>
+            <SettingRow label={<InfoTip label={t('security.lockNow')} text={t('security.lockNowDesc')} />}>
               <button
                 type="button"
                 onClick={() => void lockNowSafely()}
@@ -309,10 +317,17 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       </SettingsSection>
 
       {security.enabled && (
-        <SettingsSection icon={ShieldAlert} title={t('security.duressSection')}>
+        <SettingsSection
+        icon={ShieldAlert}
+        title={<InfoTip label={t('security.duressSection')} text={t('security.duressNotice')} wide />}
+      >
           <SettingRow
-            label={t('security.duressPin')}
-            desc={security.hasDuressPin ? t('security.duressStatusOn') : t('security.duressStatusOff')}
+            label={(
+              <InfoTip
+                label={t('security.duressPin')}
+                text={security.hasDuressPin ? t('security.duressStatusOn') : t('security.duressStatusOff')}
+              />
+            )}
           >
             <div className="flex items-center gap-2">
               <button
@@ -334,7 +349,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </div>
           </SettingRow>
           {security.hasDuressPin && (
-            <SettingRow label={t('security.duressWipe')} desc={t('security.duressWipeDesc')}>
+            <SettingRow label={<InfoTip label={t('security.duressWipe')} text={t('security.duressWipeDesc')} />}>
               <Switch
                 aria-label={t('security.duressWipe')}
                 checked={security.duressWipe}
@@ -345,14 +360,20 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
               />
             </SettingRow>
           )}
-          <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.duressNotice')}</p>
         </SettingsSection>
       )}
 
       {security.enabled && (
-        <SettingsSection icon={VenetianMask} title={t('security.decoyLookSection')}>
-          <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.decoyLookDesc')}</p>
-
+        <SettingsSection
+          icon={VenetianMask}
+          title={(
+            <InfoTip
+              label={t('security.decoyLookSection')}
+              text={`${t('security.decoyLookDesc')}\n\n${t('security.decoyCodeHint')}`}
+              wide
+            />
+          )}
+        >
           <SettingRow label={t('security.decoyTemplate')} stacked>
             <div className="flex flex-wrap gap-1.5">
               {DECOY_TEMPLATE_OPTIONS.map((option) => (
@@ -374,7 +395,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </div>
           </SettingRow>
 
-          <SettingRow label={t('security.decoyHideLock')} desc={t('security.decoyHideLockDesc')}>
+          <SettingRow label={<InfoTip label={t('security.decoyHideLock')} text={t('security.decoyHideLockDesc')} />}>
             <Switch
               aria-label={t('security.decoyHideLock')}
               checked={decoyHideLock}
@@ -486,7 +507,6 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   )}
                 </div>
               </SettingRow>
-              <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.decoyCodeHint')}</p>
             </>
           ) : (
             <>
@@ -542,8 +562,12 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       {security.enabled && (
         <SettingsSection icon={Fingerprint} title={t('security.unlockSection')}>
           <SettingRow
-            label={t('security.biometric')}
-            desc={availability ? biometricLabel(availability) : t('security.biometricUnavailable')}
+            label={(
+              <InfoTip
+                label={t('security.biometric')}
+                text={availability ? biometricLabel(availability) : t('security.biometricUnavailable')}
+              />
+            )}
           >
             <Switch
               aria-label={t('security.biometric')}
@@ -557,8 +581,12 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
           </SettingRow>
 
           <SettingRow
-            label={t('security.recoveryCode')}
-            desc={security.hasRecovery ? t('security.recoverySet') : t('security.recoveryNotSet')}
+            label={(
+              <InfoTip
+                label={t('security.recoveryCode')}
+                text={security.hasRecovery ? t('security.recoverySet') : t('security.recoveryNotSet')}
+              />
+            )}
           >
             <button
               type="button"
@@ -570,7 +598,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </button>
           </SettingRow>
 
-          <SettingRow label={t('security.autoLock')} desc={t('security.autoLockDesc')}>
+          <SettingRow label={<InfoTip label={t('security.autoLock')} text={t('security.autoLockDesc')} />}>
             <span className="text-xs font-medium text-ink-2">{t('security.fiveMinutes')}</span>
           </SettingRow>
         </SettingsSection>
@@ -578,7 +606,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
 
       {security.enabled && (
         <SettingsSection icon={EyeOff} title={t('security.privacyScreen')}>
-          <SettingRow label={t('security.backgroundMask')} desc={t('security.backgroundMaskDesc')}>
+          <SettingRow label={<InfoTip label={t('security.backgroundMask')} text={t('security.backgroundMaskDesc')} />}>
             <Switch
               aria-label={t('security.backgroundMask')}
               checked={security.privacy.backgroundMask}
@@ -586,7 +614,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             />
           </SettingRow>
           {android && (
-            <SettingRow label={t('security.secureScreen')} desc={t('security.secureScreenDesc')}>
+            <SettingRow label={<InfoTip label={t('security.secureScreen')} text={t('security.secureScreenDesc')} />}>
               <Switch
                 aria-label={t('security.secureScreen')}
                 checked={security.privacy.secureScreen}
@@ -599,7 +627,16 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
 
       {security.enabled && android && (
         <SettingsSection icon={Smartphone} title={t('security.discreetMode')}>
-          <SettingRow label={t('security.discreetMode')} desc={t('security.discreetModeDesc')} stacked>
+          <SettingRow
+            label={(
+              <InfoTip
+                label={t('security.discreetMode')}
+                text={`${t('security.discreetModeDesc')}\n\n${t('security.discreetNotificationOff')}`}
+                wide
+              />
+            )}
+            stacked
+          >
             <Select
               value={security.discreet}
               onValueChange={(value) => setPendingPreset(value as DiscreetPreset)}
@@ -618,15 +655,9 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-2 text-[11px] leading-relaxed text-ink-2">{t('security.discreetNotificationOff')}</p>
           </SettingRow>
         </SettingsSection>
       )}
-
-      <div className="flex items-center gap-2 px-1 text-[11px] leading-relaxed text-ink-2">
-        <Shield size={13} className="shrink-0" />
-        <span>{t('security.localOnly')}</span>
-      </div>
 
       <LockSetupDialog open={setupOpen} onClose={() => setSetupOpen(false)} />
       <DisableLockDialog open={disableOpen} onClose={() => setDisableOpen(false)} />
