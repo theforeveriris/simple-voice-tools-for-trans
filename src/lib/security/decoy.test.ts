@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_DECOY_CODE,
   MAX_DECOY_ITEMS,
   MAX_DECOY_ITEM_CHARS,
+  buildDecoyDocument,
   decoyDefaultItems,
   decoyLedgerAmount,
+  hasDecoyCode,
   normalizeDecoyLook,
   stableHash,
 } from './decoy';
@@ -44,7 +47,61 @@ describe('normalizeDecoyLook', () => {
       subtitle: '本月',
       items: ['咖啡'],
     });
-    expect(look).toEqual({ template: 'ledger', title: '账本', subtitle: '本月', items: ['咖啡'] });
+    expect(look).toEqual({
+      template: 'ledger',
+      title: '账本',
+      subtitle: '本月',
+      items: ['咖啡'],
+      code: { html: '', css: '', js: '' },
+    });
+  });
+
+  it('自定义代码按上限截断且不 trim', () => {
+    const look = normalizeDecoyLook({
+      template: 'custom',
+      code: {
+        html: `  ${'h'.repeat(MAX_DECOY_CODE.html + 10)}`,
+        css: 'c'.repeat(MAX_DECOY_CODE.css + 10),
+        js: 'j'.repeat(MAX_DECOY_CODE.js + 10),
+      },
+    });
+    expect(look?.template).toBe('custom');
+    expect(look?.code.html.length).toBe(MAX_DECOY_CODE.html);
+    expect(look?.code.html.startsWith('  h')).toBe(true);
+    expect(look?.code.css.length).toBe(MAX_DECOY_CODE.css);
+    expect(look?.code.js.length).toBe(MAX_DECOY_CODE.js);
+  });
+});
+
+describe('buildDecoyDocument', () => {
+  it('包含断网 CSP 与用户内容', () => {
+    const doc = buildDecoyDocument({ html: '<h1>Hi</h1>', css: 'body{color:red}', js: 'console.log(1)' });
+    expect(doc).toContain('Content-Security-Policy');
+    expect(doc).toContain("connect-src 'none'");
+    expect(doc).toContain("form-action 'none'");
+    expect(doc).toContain('<h1>Hi</h1>');
+    expect(doc).toContain('body{color:red}');
+    expect(doc).toContain('console.log(1)');
+  });
+
+  it('转义 </script> 与 </style>，避免提前闭合标签', () => {
+    const doc = buildDecoyDocument({
+      html: '',
+      css: 'x</style><b>leak</b>',
+      js: 'const s = "</script><b>leak</b>";',
+    });
+    // 用户内容里的闭合标签被转义，不会再出现第二个真实的 </script> / </style>
+    expect(doc.split('</script>').length - 1).toBe(1);
+    expect(doc.split('</style>').length - 1).toBe(1);
+  });
+});
+
+describe('hasDecoyCode', () => {
+  it('全空才算没有代码（含仅空白）', () => {
+    expect(hasDecoyCode({ html: '', css: '', js: '' })).toBe(false);
+    expect(hasDecoyCode({ html: '   ', css: '\n', js: '\t' })).toBe(false);
+    expect(hasDecoyCode({ html: '<p>x</p>', css: '', js: '' })).toBe(true);
+    expect(hasDecoyCode({ html: '', css: '', js: '1' })).toBe(true);
   });
 });
 

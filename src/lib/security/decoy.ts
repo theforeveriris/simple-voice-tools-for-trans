@@ -6,7 +6,7 @@
  */
 
 import { localeTag, t } from '@/i18n';
-import type { DecoyAppearance, DecoyTemplate } from './types';
+import type { DecoyAppearance, DecoyCode, DecoyTemplate } from './types';
 
 /** 默认外观（未配置时用于渲染与编辑器占位） */
 export const DEFAULT_DECOY_LOOK: DecoyAppearance = {
@@ -14,11 +14,31 @@ export const DEFAULT_DECOY_LOOK: DecoyAppearance = {
   title: '',
   subtitle: '',
   items: [],
+  code: { html: '', css: '', js: '' },
 };
 
-export const DECOY_TEMPLATE_OPTIONS: DecoyTemplate[] = ['voice', 'notes', 'tasks', 'ledger'];
+export const DECOY_TEMPLATE_OPTIONS: DecoyTemplate[] = ['voice', 'notes', 'tasks', 'ledger', 'custom'];
 export const MAX_DECOY_ITEMS = 8;
 export const MAX_DECOY_ITEM_CHARS = 80;
+/** 自定义代码的体积上限（字符）：防止误粘贴巨型文件拖垮页面 */
+export const MAX_DECOY_CODE = { html: 60_000, css: 30_000, js: 30_000 } as const;
+
+/**
+ * 沙箱文档的 CSP：断掉一切网络出口（fetch/图片/字体/媒体/表单），
+ * 只允许内联样式与内联脚本——代码再坏也传不出数据。
+ */
+export const DECOY_CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "script-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'media-src data: blob:',
+  'font-src data:',
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  "worker-src 'none'",
+].join('; ');
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -26,7 +46,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * 规范化伪装空间外观（读取旧配置 / 保存前都走这里）：
- * 模板枚举兜底 voice，文本裁剪长度，条目去空、限长、限条数。
+ * 模板枚举兜底 voice，文本裁剪长度，条目去空、限长、限条数，
+ * 自定义代码只截上限（不 trim，空白与缩进有意义）。
  * 返回 null 表示「未配置」，渲染时按模板默认文案。
  */
 export function normalizeDecoyLook(value: unknown): DecoyAppearance | null {
@@ -43,7 +64,48 @@ export function normalizeDecoyLook(value: unknown): DecoyAppearance | null {
       .filter(Boolean)
       .slice(0, MAX_DECOY_ITEMS)
     : [];
-  return { template, title, subtitle, items };
+  const codeRaw = isRecord(value.code) ? value.code : {};
+  const code: DecoyCode = {
+    html: typeof codeRaw.html === 'string' ? codeRaw.html.slice(0, MAX_DECOY_CODE.html) : '',
+    css: typeof codeRaw.css === 'string' ? codeRaw.css.slice(0, MAX_DECOY_CODE.css) : '',
+    js: typeof codeRaw.js === 'string' ? codeRaw.js.slice(0, MAX_DECOY_CODE.js) : '',
+  };
+  return { template, title, subtitle, items, code };
+}
+
+/**
+ * 组装自定义伪装文档：CSP 头 + 用户 HTML/CSS/JS。
+ *
+ * - CSP 在文档最前面：断网、禁表单、禁 worker；沙箱 iframe 另有限制
+ *   （无 same-origin，拿不到父页面存储与 DOM）。
+ * - `</script>` / `</style>` 从用户代码里转义，避免提前闭合标签把
+ *   后续内容当作 HTML 渲染（这是排版问题，不是安全边界）。
+ */
+export function buildDecoyDocument(code: DecoyCode): string {
+  const css = code.css.replace(/<\/style/gi, '<\\/style');
+  const js = code.js.replace(/<\/script/gi, '<\\/script');
+  const lang = localeTag().replace(/"/g, '');
+  return [
+    '<!doctype html>',
+    `<html lang="${lang}">`,
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<meta http-equiv="Content-Security-Policy" content="${DECOY_CSP.replace(/"/g, '&quot;')}">`,
+    '<meta name="referrer" content="no-referrer">',
+    `<style>${css}</style>`,
+    '</head>',
+    '<body>',
+    code.html,
+    js ? `<script>${js}</script>` : '',
+    '</body>',
+    '</html>',
+  ].join('\n');
+}
+
+/** 自定义模板是否已有可用代码（全空时回退默认模板） */
+export function hasDecoyCode(code: DecoyCode): boolean {
+  return code.html.trim() !== '' || code.css.trim() !== '' || code.js.trim() !== '';
 }
 
 /** FNV-1a：同一文本永远得到同一个数（伪金额 / 伪勾选） */

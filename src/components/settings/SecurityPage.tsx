@@ -38,6 +38,7 @@ import {
 } from '@/lib/security/state';
 import {
   DECOY_TEMPLATE_OPTIONS,
+  buildDecoyDocument,
   decoyDefaultItems,
   decoyDefaultSubtitle,
   decoyDefaultTitle,
@@ -85,11 +86,12 @@ const PRESET_LABEL: Record<DiscreetPreset, 'security.discreetNormal' | 'security
   audioJournal: 'security.discreetAudioJournal',
 };
 
-const DECOY_TEMPLATE_LABEL: Record<DecoyTemplate, 'security.decoyTemplateVoice' | 'security.decoyTemplateNotes' | 'security.decoyTemplateTasks' | 'security.decoyTemplateLedger'> = {
+const DECOY_TEMPLATE_LABEL: Record<DecoyTemplate, 'security.decoyTemplateVoice' | 'security.decoyTemplateNotes' | 'security.decoyTemplateTasks' | 'security.decoyTemplateLedger' | 'security.decoyTemplateCustom'> = {
   voice: 'security.decoyTemplateVoice',
   notes: 'security.decoyTemplateNotes',
   tasks: 'security.decoyTemplateTasks',
   ledger: 'security.decoyTemplateLedger',
+  custom: 'security.decoyTemplateCustom',
 };
 
 export function SecurityPage({ onBack }: { onBack: () => void }) {
@@ -109,6 +111,11 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const [decoyTitle, setDecoyTitle] = useState(security.decoyLook?.title ?? '');
   const [decoySubtitle, setDecoySubtitle] = useState(security.decoyLook?.subtitle ?? '');
   const [decoyItems, setDecoyItems] = useState((security.decoyLook?.items ?? []).join('\n'));
+  const [decoyHtml, setDecoyHtml] = useState(security.decoyLook?.code.html ?? '');
+  const [decoyCss, setDecoyCss] = useState(security.decoyLook?.code.css ?? '');
+  const [decoyJs, setDecoyJs] = useState(security.decoyLook?.code.js ?? '');
+  // 预览不随输入实时运行（用户代码里的死循环会卡住页面），点按钮才刷新
+  const [previewDoc, setPreviewDoc] = useState('');
 
   const android = isNative;
   const biometricOn = security.biometric.android !== 'none' || security.biometric.web || security.biometric.windows;
@@ -123,12 +130,19 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   };
 
   /** 保存伪装空间外观（只写本机安全配置；字段裁剪在 state 层完成） */
-  const persistDecoy = (next?: { template?: DecoyTemplate; title?: string; subtitle?: string; items?: string }) => {
+  const persistDecoy = (next?: {
+    template?: DecoyTemplate;
+    title?: string;
+    subtitle?: string;
+    items?: string;
+    code?: { html: string; css: string; js: string };
+  }) => {
     void setDecoyAppearance({
       template: next?.template ?? decoyTemplate,
       title: next?.title ?? decoyTitle,
       subtitle: next?.subtitle ?? decoySubtitle,
       items: (next?.items ?? decoyItems).split('\n'),
+      code: next?.code ?? { html: decoyHtml, css: decoyCss, js: decoyJs },
     }).catch(() => toast.error(t('security.changeFailed')));
   };
 
@@ -137,8 +151,17 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
     setDecoyTitle('');
     setDecoySubtitle('');
     setDecoyItems('');
-    void setDecoyAppearance({ template: 'voice', title: '', subtitle: '', items: [] })
-      .catch(() => toast.error(t('security.changeFailed')));
+    setDecoyHtml('');
+    setDecoyCss('');
+    setDecoyJs('');
+    setPreviewDoc('');
+    void setDecoyAppearance({
+      template: 'voice',
+      title: '',
+      subtitle: '',
+      items: [],
+      code: { html: '', css: '', js: '' },
+    }).catch(() => toast.error(t('security.changeFailed')));
   };
 
   const enableBiometric = async () => {
@@ -316,39 +339,100 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </div>
           </SettingRow>
 
-          <SettingRow label={t('security.decoyTitleLabel')} stacked>
-            <input
-              value={decoyTitle}
-              onChange={(e) => setDecoyTitle(e.target.value)}
-              onBlur={() => persistDecoy()}
-              maxLength={40}
-              placeholder={decoyDefaultTitle(decoyTemplate)}
-              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
-            />
-          </SettingRow>
+          {decoyTemplate === 'custom' ? (
+            <>
+              <SettingRow label={t('security.decoyCodeHtml')} stacked>
+                <textarea
+                  value={decoyHtml}
+                  onChange={(e) => setDecoyHtml(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={6}
+                  spellCheck={false}
+                  placeholder={'<h1>我的备忘录</h1>\n<p>今天也要加油。</p>'}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodeCss')} stacked>
+                <textarea
+                  value={decoyCss}
+                  onChange={(e) => setDecoyCss(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder={'body { font-family: sans-serif; padding: 24px; background: #faf7f2; color: #222; }'}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodeJs')} stacked>
+                <textarea
+                  value={decoyJs}
+                  onChange={(e) => setDecoyJs(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  rows={5}
+                  spellCheck={false}
+                  placeholder={"console.log('hello');"}
+                  className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
+                />
+              </SettingRow>
+              <SettingRow label={t('security.decoyCodePreview')} stacked>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(buildDecoyDocument({ html: decoyHtml, css: decoyCss, js: decoyJs }))}
+                    className="self-start rounded-full bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
+                  >
+                    {t('security.decoyCodePreview')}
+                  </button>
+                  {previewDoc && (
+                    <iframe
+                      title={t('security.decoyCodePreview')}
+                      sandbox="allow-scripts"
+                      referrerPolicy="no-referrer"
+                      srcDoc={previewDoc}
+                      className="h-56 w-full rounded-xl border border-line bg-white"
+                    />
+                  )}
+                </div>
+              </SettingRow>
+              <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.decoyCodeHint')}</p>
+            </>
+          ) : (
+            <>
+              <SettingRow label={t('security.decoyTitleLabel')} stacked>
+                <input
+                  value={decoyTitle}
+                  onChange={(e) => setDecoyTitle(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  maxLength={40}
+                  placeholder={decoyDefaultTitle(decoyTemplate)}
+                  className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                />
+              </SettingRow>
 
-          <SettingRow label={t('security.decoySubtitleLabel')} stacked>
-            <input
-              value={decoySubtitle}
-              onChange={(e) => setDecoySubtitle(e.target.value)}
-              onBlur={() => persistDecoy()}
-              maxLength={60}
-              placeholder={decoyDefaultSubtitle(decoyTemplate)}
-              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
-            />
-          </SettingRow>
+              <SettingRow label={t('security.decoySubtitleLabel')} stacked>
+                <input
+                  value={decoySubtitle}
+                  onChange={(e) => setDecoySubtitle(e.target.value)}
+                  onBlur={() => persistDecoy()}
+                  maxLength={60}
+                  placeholder={decoyDefaultSubtitle(decoyTemplate)}
+                  className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                />
+              </SettingRow>
 
-          {decoyTemplate !== 'voice' && (
-            <SettingRow label={t('security.decoyItemsLabel')} stacked>
-              <textarea
-                value={decoyItems}
-                onChange={(e) => setDecoyItems(e.target.value)}
-                onBlur={() => persistDecoy()}
-                rows={4}
-                placeholder={decoyDefaultItems(decoyTemplate).join('\n')}
-                className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 text-sm leading-relaxed text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
-              />
-            </SettingRow>
+              {decoyTemplate !== 'voice' && (
+                <SettingRow label={t('security.decoyItemsLabel')} stacked>
+                  <textarea
+                    value={decoyItems}
+                    onChange={(e) => setDecoyItems(e.target.value)}
+                    onBlur={() => persistDecoy()}
+                    rows={4}
+                    placeholder={decoyDefaultItems(decoyTemplate).join('\n')}
+                    className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 text-sm leading-relaxed text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+                  />
+                </SettingRow>
+              )}
+            </>
           )}
 
           <SettingRow label={t('security.decoyReset')}>

@@ -47,7 +47,17 @@ export interface DuressConfig {
 }
 
 /** 伪装空间模板（第二 PIN 解锁后显示的演示界面） */
-export type DecoyTemplate = 'voice' | 'notes' | 'tasks' | 'ledger';
+export type DecoyTemplate = 'voice' | 'notes' | 'tasks' | 'ledger' | 'custom';
+
+/** 自定义伪装代码（仅在沙箱 iframe 中运行，无法访问应用数据） */
+export interface DecoyCode {
+  /** body 内的 HTML 片段 */
+  html: string;
+  /** 注入 <style> 的 CSS */
+  css: string;
+  /** 注入 <script> 的 JavaScript */
+  js: string;
+}
 
 /**
  * 伪装空间外观。只随安全配置存本机（不参与设置导出 / 云备份 / 局域网同步）；
@@ -61,6 +71,8 @@ export interface DecoyAppearance {
   subtitle: string;
   /** 示例条目（≤8 条，每条 ≤80 字符） */
   items: string[];
+  /** 自定义模板的代码（template === 'custom' 时使用） */
+  code: DecoyCode;
 }
 
 export interface SecurityConfig {

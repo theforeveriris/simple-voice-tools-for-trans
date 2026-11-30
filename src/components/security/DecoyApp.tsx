@@ -17,12 +17,14 @@ import { useI18n } from '@/i18n/hook';
 import { useSecurity } from '@/lib/security/hook';
 import {
   DEFAULT_DECOY_LOOK,
+  buildDecoyDocument,
   decoyDefaultItems,
   decoyDefaultSubtitle,
   decoyDefaultTitle,
   decoyFakeDate,
   decoyLedgerAmount,
   formatDecoyMoney,
+  hasDecoyCode,
 } from '@/lib/security/decoy';
 import { lockNowSafely } from '@/lib/security/manualLock';
 import { createDemoRecord } from '@/lib/audio/demo';
@@ -212,7 +214,9 @@ export function DecoyApp() {
   useI18n();
   const security = useSecurity();
   const look = security.decoyLook ?? DEFAULT_DECOY_LOOK;
-  const template = look.template;
+  const customReady = look.template === 'custom' && hasDecoyCode(look.code);
+  // 自定义模板但还没写代码：回退到默认的语音练习界面
+  const template = look.template === 'custom' && !customReady ? 'voice' : look.template;
   const title = look.title || decoyDefaultTitle(template);
   const subtitle = look.subtitle || decoyDefaultSubtitle(template);
   const items = look.items.length > 0 ? look.items : decoyDefaultItems(template);
@@ -252,6 +256,29 @@ export function DecoyApp() {
     if (recording) setRecording(false);
     void lockNowSafely();
   };
+
+  if (customReady) {
+    // 自定义代码：独立沙箱 iframe（无 same-origin，拿不到应用存储与 DOM），
+    // CSP 断网；逃生锁按钮由应用本体渲染在 iframe 之上，不可被用户代码移除。
+    return (
+      <div className="fixed inset-0 bg-surface">
+        <iframe
+          title={t('security.decoyTemplateCustom')}
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          srcDoc={buildDecoyDocument(look.code)}
+          className="absolute inset-0 h-full w-full border-0 bg-surface"
+        />
+        <button
+          onClick={lock}
+          aria-label={t('decoy.lock')}
+          className="fixed right-4 top-[max(env(safe-area-inset-top),1rem)] z-10 grid size-10 place-items-center rounded-full bg-card/95 text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.14)] backdrop-blur transition-transform active:scale-90"
+        >
+          <LockKeyhole size={17} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-surface text-ink">
