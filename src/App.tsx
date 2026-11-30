@@ -149,7 +149,7 @@ function App() {
   const [displayedTab, setDisplayedTab] = useState<ViewType>(currentTab);
   const aiOverlayOpen = aiWorkspace
     && (displayedTab === 'analysis' || displayedTab === 'history' || displayedTab === 'settings');
-  // 已移除的 GitHub 云备份：启动时一次性清理本机残留令牌（gh:*），
+  // 已移除的 GitHub 云备份：每次启动清理本机残留令牌（gh:*），
   // 避免删除功能后凭据仍留在 IndexedDB 里无处可删
   useEffect(() => {
     void cleanupLegacyGithubBackup();
