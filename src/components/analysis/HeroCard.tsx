@@ -45,7 +45,7 @@ function RangeRuler({ record }: { record: AnalysisRecord }) {
         </div>
         {/* P10–P90 音域括条（颜色取自主题变量，深浅模式均可见） */}
         <div
-          className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full border-2 shadow transition-[left,width] duration-[var(--motion-page)] ease-[var(--motion-ease-enter)]"
+          className="absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full border-2 shadow transition-[left,width] [transition-duration:var(--motion-page)] [transition-timing-function:var(--motion-ease-enter)]"
           style={{
             left: `${posPct(Math.max(RULER_MIN, p10F0))}%`,
             width: `${Number(posPct(Math.min(RULER_MAX, p90F0))) - Number(posPct(Math.max(RULER_MIN, p10F0)))}%`,
@@ -55,7 +55,7 @@ function RangeRuler({ record }: { record: AnalysisRecord }) {
         />
         {/* 平均基频游标 */}
         <div
-          className="absolute top-1/2 z-10 h-5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink shadow ring-2 transition-[left] duration-[var(--motion-page)] ease-[var(--motion-ease-enter)]"
+          className="absolute top-1/2 z-10 h-5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink shadow ring-2 transition-[left] [transition-duration:var(--motion-page)] [transition-timing-function:var(--motion-ease-enter)]"
           style={{ left: `${posPct(Math.min(RULER_MAX, Math.max(RULER_MIN, avgF0)))}%`, ['--tw-ring-color' as string]: 'rgb(var(--c-card-rgb))' }}
         />
       </div>
