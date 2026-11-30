@@ -377,6 +377,8 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
         style={{ touchAction: 'pan-y' }}
         aria-label={t('timelapse.title')}
         onPointerDown={(e) => {
+          // 非主键（右键 / 中键）不触发 scrub，也不打断播放
+          if (e.button !== 0) return;
           // 录制中禁用拖拽：scrub 会暂停播放，而录制结束依赖播放到 100%，
           // 一旦暂停就永远停在未完成状态（键盘 / 进度条仍可用但同样会停，故统一拦）。
           if (recorderRef.current) return;
