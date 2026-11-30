@@ -118,9 +118,9 @@ export function stableHash(text: string): number {
   return h >>> 0;
 }
 
-/** 记账模板的伪金额：8.00–298.00（按文本稳定派生，不涉及真实数据） */
-export function decoyLedgerAmount(text: string): number {
-  return Math.round((8 + (stableHash(text) % 29000) / 100) * 10) / 10;
+/** 记账模板的伪金额：8.00–298.00（按文本与序号稳定派生，同店多次消费金额不同） */
+export function decoyLedgerAmount(text: string, index = 0): number {
+  return Math.round((8 + (stableHash(`${text}#${index}`) % 29000) / 100) * 10) / 10;
 }
 
 /** 按语言挑一个合理的货币（只影响展示） */
@@ -181,9 +181,25 @@ export function decoyDefaultItems(template: DecoyTemplate): string[] {
   return raw.split('\n').map((line) => line.trim()).filter(Boolean);
 }
 
-/** 条目 + 渲染期伪日期（比现在早 N 小时，确定性） */
+/**
+ * 喂给列表模板的条目：自定义条目优先（原样展示）；未自定义时用默认池
+ * 循环补足 26 条，配合跨月的伪日期，让诱饵像「用了一阵子」而不是空壳。
+ */
+export function decoyFeed(template: DecoyTemplate, customItems: string[]): string[] {
+  if (customItems.length > 0) return customItems;
+  const base = decoyDefaultItems(template);
+  if (base.length === 0) return [];
+  const total = 26;
+  return Array.from({ length: total }, (_, index) => base[index % base.length]);
+}
+
+/** 条目 + 渲染期伪日期：按序号累加 20–240 小时的间隔，26 条约跨 5 个月 */
 export function decoyFakeDate(index: number): string {
-  const d = new Date(Date.now() - (index + 1) * 26 * 3600_000);
+  let hours = 0;
+  for (let i = 0; i <= index; i += 1) {
+    hours += 20 + (stableHash(`gap-${i}`) % 220);
+  }
+  const d = new Date(Date.now() - hours * 3600_000);
   try {
     return d.toLocaleString(localeTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   } catch {

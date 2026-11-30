@@ -18,10 +18,10 @@ import { useSecurity } from '@/lib/security/hook';
 import {
   DEFAULT_DECOY_LOOK,
   buildDecoyDocument,
-  decoyDefaultItems,
   decoyDefaultSubtitle,
   decoyDefaultTitle,
   decoyFakeDate,
+  decoyFeed,
   decoyLedgerAmount,
   formatDecoyMoney,
   hasDecoyCode,
@@ -183,7 +183,7 @@ function TasksBody({
 /* -------------------------------- 记账模板 -------------------------------- */
 
 function LedgerBody({ items }: { items: string[] }) {
-  const rows = items.map((text) => ({ text, amount: decoyLedgerAmount(text) }));
+  const rows = items.map((text, index) => ({ text, amount: decoyLedgerAmount(text, index) }));
   const total = rows.reduce((sum, row) => sum + row.amount, 0);
   return (
     <div className="flex flex-col gap-3">
@@ -192,9 +192,9 @@ function LedgerBody({ items }: { items: string[] }) {
         <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{formatDecoyMoney(total)}</p>
       </div>
       <div className="card-surface px-4">
-        {rows.map(({ text, amount }) => (
+        {rows.map(({ text, amount }, index) => (
           <div
-            key={text}
+            key={`${index}-${text}`}
             className="flex items-center justify-between gap-3 border-t border-black/[0.04] py-3 first:border-t-0"
           >
             <span className="truncate text-sm text-ink">{text}</span>
@@ -219,7 +219,8 @@ export function DecoyApp() {
   const template = look.template === 'custom' && !customReady ? 'voice' : look.template;
   const title = look.title || decoyDefaultTitle(template);
   const subtitle = look.subtitle || decoyDefaultSubtitle(template);
-  const items = look.items.length > 0 ? look.items : decoyDefaultItems(template);
+  // 列表模板：未自定义条目时用默认池补足 26 条（跨月伪日期），更像「用过的 app」
+  const items = decoyFeed(template === 'custom' ? 'voice' : template, look.items);
 
   // 语音模板的演示状态
   const [tab, setTab] = useState<'test' | 'history'>('test');

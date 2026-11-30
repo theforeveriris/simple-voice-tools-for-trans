@@ -5,6 +5,7 @@ import {
   MAX_DECOY_ITEM_CHARS,
   buildDecoyDocument,
   decoyDefaultItems,
+  decoyFeed,
   decoyLedgerAmount,
   hasDecoyCode,
   normalizeDecoyLook,
@@ -125,5 +126,17 @@ describe('decoy 伪数据', () => {
     expect(decoyDefaultItems('tasks').length).toBeGreaterThan(0);
     expect(decoyDefaultItems('ledger').length).toBeGreaterThan(0);
     expect(decoyDefaultItems('voice')).toEqual([]);
+  });
+
+  it('decoyFeed：自定义条目原样返回，未自定义时用默认池补足 26 条', () => {
+    expect(decoyFeed('notes', ['a', 'b'])).toEqual(['a', 'b']);
+    const feed = decoyFeed('notes', []);
+    expect(feed.length).toBe(26);
+    expect(new Set(feed).size).toBe(decoyDefaultItems('notes').length);
+    expect(decoyFeed('voice', [])).toEqual([]);
+  });
+
+  it('同一文本不同序号的伪金额不同（同店多次消费看起来自然）', () => {
+    expect(decoyLedgerAmount('咖啡', 0)).not.toBe(decoyLedgerAmount('咖啡', 7));
   });
 });
