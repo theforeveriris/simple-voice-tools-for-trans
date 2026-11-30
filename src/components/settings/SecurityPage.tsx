@@ -39,11 +39,13 @@ import {
 import {
   DECOY_CODE_SAMPLE,
   DECOY_TEMPLATE_OPTIONS,
+  MAX_DECOY_CODE,
   buildDecoyDocument,
   decoyDefaultItems,
   decoyDefaultSubtitle,
   decoyDefaultTitle,
   decoyThemeVars,
+  normalizeDecoyLook,
 } from '@/lib/security/decoy';
 import type { DecoyTemplate, DiscreetPreset } from '@/lib/security/types';
 import {
@@ -123,6 +125,24 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   // 预览宽度：诱饵主要在手机上看，默认手机宽
   const [previewPhone, setPreviewPhone] = useState(true);
 
+  // 关闭应用锁时 store 会清掉 decoyLook；本地草稿也必须一起清，
+  // 否则再开启锁（或 blur 触发保存）会把旧伪装草稿写回去
+  const [prevEnabled, setPrevEnabled] = useState(security.enabled);
+  if (prevEnabled !== security.enabled) {
+    setPrevEnabled(security.enabled);
+    if (!security.enabled) {
+      setDecoyTemplate('voice');
+      setDecoyTitle('');
+      setDecoySubtitle('');
+      setDecoyItems('');
+      setDecoyHtml('');
+      setDecoyCss('');
+      setDecoyJs('');
+      setDecoyHideLock(false);
+      setPreviewDoc('');
+    }
+  }
+
   const android = isNative;
   const biometricOn = security.biometric.android !== 'none' || security.biometric.web || security.biometric.windows;
 
@@ -174,13 +194,20 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
     }).catch(() => toast.error(t('security.changeFailed')));
   };
 
-  /** 代码框里的 Tab 插入两个空格（不离开焦点），否则写 JS 很痛苦 */
+  /**
+   * 代码框的键盘约定：Tab 在光标处插入两个空格，Shift+Tab 按浏览器默认
+   * 反向移出焦点，Esc 直接离开代码框——保证不会形成键盘陷阱（WCAG 2.1.2）。
+   */
   const insertTab = (
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
     value: string,
     setValue: (next: string) => void,
   ) => {
-    if (e.key !== 'Tab') return;
+    if (e.key === 'Escape') {
+      e.currentTarget.blur();
+      return;
+    }
+    if (e.key !== 'Tab' || e.shiftKey) return;
     e.preventDefault();
     const el = e.currentTarget;
     const start = el.selectionStart;
@@ -419,6 +446,12 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   placeholder={'<h1>我的备忘录</h1>\n<p>今天也要加油。</p>'}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyHtml.length > MAX_DECOY_CODE.html ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyHtml.length} / {MAX_DECOY_CODE.html}
+                </p>
               </SettingRow>
               <SettingRow label={t('security.decoyCodeCss')} stacked>
                 <textarea
@@ -431,6 +464,12 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   placeholder={'body { font-family: sans-serif; padding: 24px; background: #faf7f2; color: #222; }'}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyCss.length > MAX_DECOY_CODE.css ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyCss.length} / {MAX_DECOY_CODE.css}
+                </p>
               </SettingRow>
               <SettingRow label={t('security.decoyCodeJs')} stacked>
                 <textarea
@@ -443,16 +482,34 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   placeholder={"console.log('hello');"}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
+                <p className={cn(
+                  'mt-1 px-0.5 text-[10px] tabular-nums',
+                  decoyJs.length > MAX_DECOY_CODE.js ? 'text-red-500' : 'text-ink-2/70',
+                )}>
+                  {decoyJs.length} / {MAX_DECOY_CODE.js}
+                </p>
               </SettingRow>
               <SettingRow label={t('security.decoyCodePreview')} stacked>
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setPreviewDoc(buildDecoyDocument(
-                        { html: decoyHtml, css: decoyCss, js: decoyJs },
+                      onClick={() => {
+                      // 预览用与服务端一致的限制（截断 / 去空 / 条数上限），
+                      // 避免「预览正常、保存后不同」的错觉
+                      const normalized = normalizeDecoyLook({
+                        template: decoyTemplate,
+                        title: decoyTitle,
+                        subtitle: decoySubtitle,
+                        items: decoyItems.split('\n'),
+                        code: { html: decoyHtml, css: decoyCss, js: decoyJs },
+                        hideLock: decoyHideLock,
+                      });
+                      setPreviewDoc(buildDecoyDocument(
+                        normalized?.code ?? { html: '', css: '', js: '' },
                         decoyThemeVars(),
-                      ))}
+                      ));
+                    }}
                       className="rounded-full bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
                     >
                       {t('security.decoyCodePreview')}
