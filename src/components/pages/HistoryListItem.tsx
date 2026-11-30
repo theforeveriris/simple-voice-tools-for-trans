@@ -11,6 +11,7 @@ import { Trash2, ChevronRight, StickyNote } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { spawnDeleteParticles } from '@/lib/deleteParticles';
+import { spawnOpenFly } from '@/lib/openFly';
 import { MOTION } from '@/lib/motion';
 import { MiniSpark } from '@/components/charts/MiniSpark';
 import { freqToNote, bandOf, BAND_COLORS } from '@/constants';
@@ -110,6 +111,24 @@ export function RecordCard({
   const deleteExit = animateDelete && inTrash;
   const cardRef = useRef<HTMLDivElement>(null);
   const particlesSpawned = useRef(false);
+  // 撤销/回收站恢复：播「归位展开」入场（删除收拢的逆过程），播完清标记
+  const justRestored = useHistoryStore((s) => s.restoredIds.has(record.id));
+  const markRestoreSeen = useHistoryStore((s) => s.markRestoreSeen);
+  const restoreIntro = justRestored && animateDelete;
+  const restoreSeen = useRef(false);
+
+  useEffect(() => {
+    if (!restoreIntro) {
+      restoreSeen.current = false;
+      return;
+    }
+    if (restoreSeen.current) return;
+    restoreSeen.current = true;
+    // 空态缓冲兜底：若 400ms 空态 hold 还在等删除动画，恢复会先到达——
+    // 动画从挂载即播，无需等待；标记在本卡片下一次卸载/变化时清除即可
+    const t = window.setTimeout(() => markRestoreSeen(record.id), MOTION.emphasis.duration as number * 1000 + 60);
+    return () => window.clearTimeout(t);
+  }, [restoreIntro, markRestoreSeen, record.id]);
 
   useLayoutEffect(() => {
     if (!inTrash) {
@@ -126,15 +145,45 @@ export function RecordCard({
   const handleClick = () => {
     if (press.consumeClick()) return;
     if (selectionMode) onToggleSelect();
-    else onOpen();
+    else {
+      // 点开记录：迷你波形飞行衔接（独立覆盖层，不打扰页面切换；reduce 时跳过）
+      const el = cardRef.current;
+      if (el) spawnOpenFly(el);
+      onOpen();
+    }
   };
 
   return (
     <motion.div
       ref={cardRef}
       layout={animateDelete}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={
+        restoreIntro
+          ? // 归位展开：高度从 0 长回来 + 淡入（删除 exit 的镜像，无需 100ms 延迟）
+            { opacity: 0, height: 0, marginBottom: 0, paddingTop: 0, paddingBottom: 0 }
+          : { opacity: 0, y: 10 }
+      }
+      animate={
+        restoreIntro
+          ? // p-4 = 16px 内边距、mb-2.5 = 10px 下边距：与类名硬编码值保持一致
+            { opacity: 1, height: 'auto', marginBottom: 10, paddingTop: 16, paddingBottom: 16 }
+          : { opacity: 1, y: 0 }
+      }
+      transition={
+        restoreIntro
+          ? {
+              opacity: { duration: 0.12 },
+              height: MOTION.reflow,
+              marginBottom: MOTION.reflow,
+              paddingTop: MOTION.reflow,
+              paddingBottom: MOTION.reflow,
+              layout: MOTION.reflow,
+            }
+          : {
+              ...MOTION.page,
+              layout: animateDelete ? MOTION.reflow : { duration: 0 },
+            }
+      }
       exit={
         deleteExit
           ? {
@@ -144,7 +193,9 @@ export function RecordCard({
               paddingTop: 0,
               paddingBottom: 0,
               transition: {
-                opacity: { duration: 0 },
+                // 纸屑层是异步光栅化的：卡片先做短淡出让出时间窗口，
+                // 纸屑底图（光栅化快照）接管视觉后再收拢高度
+                opacity: { duration: 0.12 },
                 height: { delay: 0.1, ...MOTION.reflow },
                 marginBottom: { delay: 0.1, ...MOTION.reflow },
                 paddingTop: { delay: 0.1, ...MOTION.reflow },
@@ -155,11 +206,7 @@ export function RecordCard({
             ? { transition: { duration: 0 } }
             : { opacity: 0, scale: 0.97, transition: reduceMotion ? { duration: 0 } : MOTION.base }
       }
-      transition={{
-        ...MOTION.page,
-        layout: animateDelete ? MOTION.reflow : { duration: 0 },
-      }}
-      style={deleteExit ? { overflow: 'hidden' } : undefined}
+      style={restoreIntro || deleteExit ? { overflow: 'hidden' } : undefined}
       onClick={handleClick}
       onKeyDown={(e) => {
         // 键盘等价操作：Enter/Space 打开（多选模式下切换选中）。

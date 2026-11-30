@@ -278,6 +278,18 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
     draw(pRef.current);
   };
 
+  /** 画布拖拽 scrub：指针横坐标映射到进度 0..1（与 SeriesChart crosshair 同一映射方式） */
+  const scrubToPointer = (clientX: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    pRef.current = frac;
+    setPDisplay(frac);
+    draw(frac);
+  };
+
   const record = () => {
     const canvas = canvasRef.current;
     if (!canvas || recorderRef.current) return;
@@ -349,7 +361,24 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
         </div>
       </div>
 
-      <canvas ref={canvasRef} className="block h-[240px] w-full sm:h-[300px]" aria-label={t('timelapse.title')} />
+      <canvas
+        ref={canvasRef}
+        className="block h-[240px] w-full cursor-ew-resize sm:h-[300px]"
+        style={{ touchAction: 'pan-y' }}
+        aria-label={t('timelapse.title')}
+        onPointerDown={(e) => {
+          // 拖动时间：按住画面任意横向位置连续插值 A→B（渲染管线与播放共用），
+          // 纵向仍可滚动页面（touchAction: pan-y）。键盘等价操作是下方进度条。
+          e.currentTarget.setPointerCapture(e.pointerId);
+          scrubToPointer(e.clientX);
+          setPlaying(false);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubToPointer(e.clientX);
+        }}
+        onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+        onPointerCancel={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+      />
 
       {/* 播放器：播放/暂停 + 进度条 + 速度 + 录制 */}
       <div className="mt-3 flex items-center gap-2.5">

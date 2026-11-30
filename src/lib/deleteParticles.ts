@@ -1,72 +1,104 @@
 /**
- * 删除记录的「纸屑」碎裂效果（Telegram Dust-effect 风格）
+ * 删除记录的「崩解为纸屑」效果
  *
- * 不截图、不引入额外依赖：
- *  1. 把卡片 DOM 克隆成网格碎片（每片用 overflow 裁切同一份克隆），
- *     碎片拼起来与卡片完全一致，再一起向外散开、旋转、下坠、淡出；
- *  2. 叠加少量细尘粒子，遮住碎片之间的缝隙，让内容像被“打碎”而不是缩小。
- * 卡片本体同时立即隐藏，由碎片接管视觉，随后列表平滑补位。
+ * 从卡片实际元素采样配色，生成上百片 3–6px 的小纸屑，用 Web Animations API
+ * 做「外抛 → 重力坠落」的弹道弧线 + 绕横轴翻转，视觉上等同「这张卡被撕成
+ * 一把纸屑」。
+ *
+ * 性能关键：所有动画只改 transform / opacity（+ translate3d 提升合成层），
+ * 由合成器线程执行，主线程零逐帧工作。删除时列表同时在跑 framer-motion 的
+ * FLIP 高度收拢，纸屑不会再和它抢主线程（canvas 逐帧重绘版本会互相拖慢）。
+ * prefers-reduced-motion 时完全跳过。
  */
 
-const MIN_DUST = 14;
-const MAX_DUST = 36;
+/** 崩解波前扫过全卡的时长（秒）：离中心越远越晚散开 */
+const WAVEFRONT_S = 0.18;
+/** 单片纸屑动画时长范围（秒） */
+const DURATION_MIN = 0.55;
+const DURATION_MAX = 0.95;
+/** 图层兜底清理（毫秒）：最坏情况 = 波前 240 + 时长 950 + 缓冲 */
+const CLEANUP_MS = 1800;
+
+/** 纸屑密度：每多少 px² 卡片面积产一片（窄卡降载，上限保护） */
+const CELL_AREA = 260;
+const CELL_AREA_MOBILE = 420;
+const MAX_PIECES = 200;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** 把克隆里的 canvas（迷你波形）转成同尺寸背景图，cloneNode 不会复制画布像素 */
-function freezeCanvases(source: HTMLElement, clone: HTMLElement): void {
-  const srcCanvases = source.querySelectorAll('canvas');
-  const dstCanvases = clone.querySelectorAll('canvas');
-  dstCanvases.forEach((canvas, i) => {
-    const sourceCanvas = srcCanvases[i] as HTMLCanvasElement | undefined;
-    if (!sourceCanvas) return;
-    try {
-      const url = sourceCanvas.toDataURL();
-      const replacement = document.createElement('div');
-      replacement.className = canvas.className;
-      const style = canvas.getAttribute('style');
-      if (style) replacement.setAttribute('style', style);
-      replacement.style.backgroundImage = `url(${url})`;
-      replacement.style.backgroundSize = '100% 100%';
-      replacement.style.backgroundRepeat = 'no-repeat';
-      replacement.setAttribute('aria-hidden', 'true');
-      canvas.replaceWith(replacement);
-    } catch {
-      // 画布被污染时保持透明，不影响文字碎片
-    }
-  });
+/** rgb/rgba 字符串 → [r,g,b]；解析失败返回 null */
+function parseRgb(color: string): [number, number, number] | null {
+  const m = color.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-export function spawnDeleteParticles(el: HTMLElement): void {
+/** 明度抖动：同色纸屑有层次，不显呆板 */
+function jitter(color: [number, number, number]): string {
+  const k = 0.88 + Math.random() * 0.24;
+  const c = color.map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+/**
+ * 从卡片实际元素采样配色。
+ * 权重按面积直觉分配：卡片底最多、文字其次、强调色点缀，
+ * 让纸屑整体仍读作「这张卡」，而不是随机彩纸。
+ */
+function samplePalette(el: HTMLElement): [number, number, number][] {
+  const styles = getComputedStyle(el);
+  const bg = parseRgb(styles.backgroundColor || 'rgb(255,255,255)')
+    ?? [255, 255, 255] as [number, number, number];
+  const ink = parseRgb(styles.color || 'rgb(28,25,45)')
+    ?? [28, 25, 45] as [number, number, number];
+
+  const pick = (selector: string, prop: 'color' | 'backgroundColor'): [number, number, number] | null => {
+    const node = el.querySelector<HTMLElement>(selector);
+    if (!node) return null;
+    return parseRgb(getComputedStyle(node)[prop]);
+  };
+
+  const accent = pick('.text-accent', 'color');
+  const accentSoft = pick('.bg-accent-soft', 'backgroundColor')
+    ?? pick('.bg-accent-soft\\/70', 'backgroundColor');
+
+  const palette: [number, number, number][] = [];
+  const push = (c: [number, number, number] | null, n: number) => {
+    if (!c) return;
+    for (let i = 0; i < n; i += 1) palette.push(c);
+  };
+  push(bg, 6);
+  push(ink, 3);
+  push(accent, 3);
+  push(accentSoft, 2);
+  return palette;
+}
+
+export function spawnDeleteParticles(
+  el: HTMLElement,
+  opts?: {
+    /** 仅供预览 / 测试：把动画定格在 elapsed 秒处（暂停各动画并定位时间轴）。 */
+    freezeAt?: number;
+  },
+): void {
   if (prefersReducedMotion()) return;
 
   const rect = el.getBoundingClientRect();
   if (rect.width < 8 || rect.height < 8) return;
 
-  // 克隆卡片：清掉 framer-motion 的临时内联样式，恢复成完整卡片尺寸
-  const master = el.cloneNode(true) as HTMLElement;
-  master.style.position = 'absolute';
-  master.style.left = '0';
-  master.style.top = '0';
-  master.style.width = `${rect.width}px`;
-  master.style.height = `${rect.height}px`;
-  master.style.margin = '0';
-  master.style.paddingTop = '';
-  master.style.paddingBottom = '';
-  master.style.transform = 'none';
-  master.style.opacity = '1';
-  master.style.filter = 'none';
-  master.style.boxShadow = 'none';
-  master.style.overflow = 'visible';
-  master.style.pointerEvents = 'none';
-  master.removeAttribute('role');
-  master.removeAttribute('tabindex');
-  master.setAttribute('aria-hidden', 'true');
-  freezeCanvases(el, master);
+  const w = Math.round(rect.width);
+  const h = Math.round(rect.height);
+  const palette = samplePalette(el);
+  if (palette.length === 0) return;
 
+  // 粒子密度：面积 / 单格；窄卡（移动端）更稀疏，上限保护
+  const cellArea = w < 500 ? CELL_AREA_MOBILE : CELL_AREA;
+  const count = Math.min(MAX_PIECES, Math.max(60, Math.round((w * h) / cellArea)));
+
+  // 覆盖层：fixed 定位在卡片原位，纸屑可飞出边界（overflow: visible）
   const layer = document.createElement('div');
   layer.setAttribute('aria-hidden', 'true');
   layer.setAttribute('inert', '');
@@ -74,151 +106,102 @@ export function spawnDeleteParticles(el: HTMLElement): void {
     'position:fixed',
     `left:${rect.left}px`,
     `top:${rect.top}px`,
-    `width:${rect.width}px`,
-    `height:${rect.height}px`,
+    `width:${w}px`,
+    `height:${h}px`,
     'pointer-events:none',
     'z-index:80',
     'overflow:visible',
   ].join(';');
-  document.body.appendChild(layer);
 
+  const cx = w / 2;
+  const cy = h / 2;
+  const maxRadius = Math.hypot(cx, cy);
   const animations: Animation[] = [];
-  const cols = rect.width > 760 ? 10 : rect.width > 500 ? 8 : 6;
-  const rows = Math.max(4, Math.min(6, Math.round(rect.height / 16)));
 
-  // 纸屑碎片：先完整拼回卡片，短暂停留后再向四周炸开
-  for (let row = 0; row < rows; row += 1) {
-    const y0 = Math.round((row * rect.height) / rows);
-    const y1 = row === rows - 1 ? Math.round(rect.height) : Math.round(((row + 1) * rect.height) / rows);
-    for (let col = 0; col < cols; col += 1) {
-      const x0 = Math.round((col * rect.width) / cols);
-      const x1 = col === cols - 1 ? Math.round(rect.width) : Math.round(((col + 1) * rect.width) / cols);
+  for (let i = 0; i < count; i += 1) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    // 碎片宽 3–6.5px；长宽比 1.2–1.8（长方形纸屑，非方块）
+    const pw = 3 + Math.random() * 3.5;
+    const ph = pw * (1.2 + Math.random() * 0.6);
 
-      const shard = document.createElement('div');
-      shard.style.cssText = [
-        'position:absolute',
-        `left:${x0}px`,
-        `top:${y0}px`,
-        `width:${x1 - x0}px`,
-        `height:${y1 - y0}px`,
-        'overflow:hidden',
-        'will-change:transform,opacity',
-        'box-shadow:0 0 0 0.5px rgba(28,25,45,0.055)',
-      ].join(';');
-      const piece = master.cloneNode(true) as HTMLElement;
-      piece.style.left = `${-x0}px`;
-      piece.style.top = `${-y0}px`;
-      shard.appendChild(piece);
-      layer.appendChild(shard);
+    // 崩解波前：离中心越远越晚散开
+    const radius = Math.hypot(x - cx, y - cy) / (maxRadius || 1);
+    const delay = radius * WAVEFRONT_S * 1000 + Math.random() * 60;
 
-      const centerX = (x0 + x1) / 2 - rect.width / 2;
-      const centerY = (y0 + y1) / 2 - rect.height / 2;
-      const angle = Math.atan2(centerY, centerX) + (Math.random() - 0.5) * 0.7;
-      const distance = 18 + Math.random() * 54 + Math.hypot(centerX, centerY) * 0.18;
-      const dx = Math.cos(angle) * distance;
-      // 纸屑主要向外/向下散，不往上方搜索栏扑
-      const dy = Math.max(Math.sin(angle) * distance, -6);
-      const rotation = (Math.random() - 0.5) * 160;
-      const delay = 60 + Math.random() * 50;
-      const duration = 360 + Math.random() * 180;
+    // 弹道：径向向外抛出，40% 处到最高点，末尾坠到卡片下方
+    const angle = Math.atan2(y - cy, x - cx) + (Math.random() - 0.5) * 0.9;
+    const distance = 26 + Math.random() * 66 + radius * 42;
+    const dx = Math.cos(angle) * distance;
+    const dy = Math.sin(angle) * distance * 0.55;
+    const rise = 14 + Math.random() * 34;
+    const fall = 44 + Math.random() * 64;
+    const spin = (Math.random() - 0.5) * 2 * (200 + Math.random() * 240);
+    // 部分纸屑带 3D 翻面（rotateX），更像纸片而不是平面点
+    const tumble = Math.random() < 0.45;
 
-      animations.push(shard.animate(
-        [
-          {
-            transform: 'translate3d(0,0,0) rotate(0deg)',
-            opacity: 1,
-            offset: 0,
-          },
-          {
-            transform: `translate3d(${(dx * 0.5).toFixed(1)}px, ${(dy * 0.45 - 6).toFixed(1)}px, 0) rotate(${(rotation * 0.5).toFixed(1)}deg)`,
-            opacity: 1,
-            offset: 0.45,
-          },
-          {
-            transform: `translate3d(${(dx + (Math.random() - 0.5) * 20).toFixed(1)}px, ${(dy * 0.55 + 26 + Math.random() * 24).toFixed(1)}px, 0) rotate(${rotation.toFixed(1)}deg)`,
-            opacity: 0,
-            offset: 1,
-          },
-        ],
-        {
-          duration,
-          delay,
-          easing: 'cubic-bezier(0.16, 0.74, 0.28, 1)',
-          fill: 'forwards',
-        },
-      ));
-    }
-  }
+    const rot = (deg: number, flip: number) => (tumble
+      ? `rotate(${deg.toFixed(0)}deg) rotateX(${flip}deg)`
+      : `rotate(${deg.toFixed(0)}deg)`);
 
-  // 细尘：填补碎片缝隙，让消失更接近“化为纸屑”
-  const styles = getComputedStyle(el);
-  const bg = styles.backgroundColor || 'rgb(255,255,255)';
-  const ink = styles.color || 'rgb(28,25,45)';
-  const accentEl = el.querySelector('.text-accent');
-  const accent = accentEl ? getComputedStyle(accentEl).color : ink;
-  const dustCount = Math.max(
-    MIN_DUST,
-    Math.min(MAX_DUST, Math.round((rect.width * rect.height) / 2200)),
-  );
-  for (let i = 0; i < dustCount; i += 1) {
-    const roll = Math.random();
-    const color = roll < 0.72 ? bg : roll < 0.92 ? ink : accent;
-    const w = 2 + Math.random() * 4;
-    const h = 1.5 + Math.random() * 3;
-    const x = Math.random() * Math.max(1, rect.width - w);
-    const y = Math.random() * Math.max(1, rect.height - h);
-    const dust = document.createElement('span');
-    dust.style.cssText = [
+    const piece = document.createElement('div');
+    piece.style.cssText = [
       'position:absolute',
       `left:${x.toFixed(1)}px`,
       `top:${y.toFixed(1)}px`,
-      `width:${w.toFixed(1)}px`,
-      `height:${h.toFixed(1)}px`,
-      `background:${color}`,
+      `width:${pw.toFixed(1)}px`,
+      `height:${ph.toFixed(1)}px`,
+      `background:${jitter(palette[Math.floor(Math.random() * palette.length)])}`,
       'border-radius:1px',
-      'opacity:0',
       'will-change:transform,opacity',
-      'box-shadow:0 0 0 0.5px rgba(28,25,45,0.04)',
     ].join(';');
-    layer.appendChild(dust);
+    layer.appendChild(piece);
 
-    const angle = Math.atan2(y - rect.height / 2, x - rect.width / 2)
-      + (Math.random() - 0.5) * 1.1;
-    const distance = 14 + Math.random() * 64;
-    const dx = Math.cos(angle) * distance;
-    const dy = Math.max(Math.sin(angle) * distance, -6);
-    const rotation = (Math.random() - 0.5) * 160;
-    const delay = 50 + Math.random() * 60;
-    const duration = 340 + Math.random() * 160;
-
-    animations.push(dust.animate(
+    // 三段弹道：先减速爬升（ease-out）→ 再加速坠落（ease-in）。
+    // 每段 easing 写在关键帧上，整条动画本身 linear。
+    animations.push(piece.animate(
       [
-        { transform: 'translate3d(0,0,0)', opacity: 0, offset: 0 },
         {
-          transform: `translate3d(${(dx * 0.22).toFixed(1)}px, ${(dy * 0.18 - 2).toFixed(1)}px, 0) rotate(${(rotation * 0.18).toFixed(1)}deg)`,
+          transform: `translate3d(0,0,0) ${rot(0, 0)}`,
           opacity: 1,
-          offset: 0.2,
+          offset: 0,
+          easing: 'cubic-bezier(0.2, 0, 0.4, 1)',
         },
         {
-          transform: `translate3d(${(dx * 0.55).toFixed(1)}px, ${(dy * 0.55 - 10).toFixed(1)}px, 0) rotate(${(rotation * 0.55).toFixed(1)}deg)`,
-          opacity: 0.9,
-          offset: 0.55,
+          transform: `translate3d(${(dx * 0.6).toFixed(1)}px, ${(dy * 0.5 - rise).toFixed(1)}px, 0) ${rot(spin * 0.55, 120)}`,
+          opacity: 1,
+          offset: 0.4,
+          easing: 'cubic-bezier(0.45, 0, 0.85, 0.5)',
         },
         {
-          transform: `translate3d(${(dx + (Math.random() - 0.5) * 24).toFixed(1)}px, ${(dy + 26 + Math.random() * 22).toFixed(1)}px, 0) rotate(${rotation.toFixed(1)}deg)`,
+          transform: `translate3d(${dx.toFixed(1)}px, ${(dy + fall).toFixed(1)}px, 0) ${rot(spin, 200)}`,
           opacity: 0,
           offset: 1,
         },
       ],
       {
-        duration,
+        duration: (DURATION_MIN + Math.random() * (DURATION_MAX - DURATION_MIN)) * 1000,
         delay,
-        easing: 'cubic-bezier(0.16, 0.74, 0.28, 1)',
         fill: 'forwards',
+        easing: 'linear',
       },
     ));
   }
 
-  void Promise.allSettled(animations.map((animation) => animation.finished))
+  document.body.appendChild(layer);
+
+  // 预览 / 测试：把每个动画定格在 freezeAt 秒处（含 delay）
+  if (opts?.freezeAt != null) {
+    const t = opts.freezeAt * 1000;
+    for (const anim of animations) {
+      anim.pause();
+      anim.currentTime = t;
+    }
+    return;
+  }
+
+  // 全部播完后移除图层；兜底定时器防动画事件丢失（后台标签等）
+  void Promise.allSettled(animations.map((anim) => anim.finished))
     .then(() => layer.remove());
+  window.setTimeout(() => layer.remove(), CLEANUP_MS);
 }

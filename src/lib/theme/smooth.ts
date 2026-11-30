@@ -61,6 +61,18 @@ function revealOrigin(): { x: number; y: number; r: number } {
 }
 
 export function smoothThemeChange(apply: () => void): void {
+  smoothTransition(apply);
+}
+
+/**
+ * 通用圆形揭示过渡（View Transitions，与主题切换共用 svt-theme-reveal 关键帧）：
+ * origin 显式指定圆心（如解锁按钮位置）；省略时沿用 revealOrigin 三级来源。
+ * 条件不满足（不支持 / reduced-motion / 页面不可见）时退化为直接执行 apply。
+ */
+export function smoothTransition(
+  apply: () => void,
+  origin?: { x: number; y: number },
+): void {
   if (
     typeof document === 'undefined'
     || typeof window === 'undefined'
@@ -73,7 +85,7 @@ export function smoothThemeChange(apply: () => void): void {
   }
   try {
     // 圆心 / 半径通过自定义属性交给 CSS 的 clip-path 关键帧
-    const { x, y, r } = revealOrigin();
+    const { x, y, r } = origin ? revealOriginFrom(origin) : revealOrigin();
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty('--vt-x', `${Math.round(x)}px`);
     rootStyle.setProperty('--vt-y', `${Math.round(y)}px`);
@@ -86,4 +98,12 @@ export function smoothThemeChange(apply: () => void): void {
     // 过渡机制自身异常（如快照不可用）：退回即时切换，保证主题一定生效
     apply();
   }
+}
+
+/** 给定圆心的半径计算（覆盖到视口最远角） */
+function revealOriginFrom(origin: { x: number; y: number }): { x: number; y: number; r: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const r = Math.hypot(Math.max(origin.x, vw - origin.x), Math.max(origin.y, vh - origin.y));
+  return { x: origin.x, y: origin.y, r };
 }
