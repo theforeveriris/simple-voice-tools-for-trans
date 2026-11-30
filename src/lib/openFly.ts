@@ -20,8 +20,14 @@ function prefersReducedMotion(): boolean {
  * 用整卡可视摘要——克隆完整卡片并裁掉按钮列，观感等同「卡片飞上去」。
  */
 function pickFlySource(source: HTMLElement): HTMLElement | null {
-  const spark = source.querySelector('canvas');
-  if (spark) return spark as HTMLCanvasElement;
+  const canvases = Array.from(source.querySelectorAll<HTMLCanvasElement>('canvas'));
+  // 取第一个真正有布局尺寸的画布：隐藏（如移动端隐藏的桌面迷你曲线）的
+  // 画布 rect 为 0，克隆飞行会得到空快照，应当跳过
+  const spark = canvases.find((canvas) => {
+    const rect = canvas.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
+  if (spark) return spark;
   return null;
 }
 
