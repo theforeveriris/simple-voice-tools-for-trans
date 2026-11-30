@@ -7,6 +7,7 @@
 
 import { idbGetKV, idbPutKV } from '@/lib/storage/idb';
 import { emptyAttempts } from './attempts';
+import { normalizeDecoyLook } from './decoy';
 import type {
   AttemptState, BiometricConfig, DiscreetPreset, SecretHash, SecurityConfig,
 } from './types';
@@ -63,6 +64,7 @@ function normalizeConfig(value: unknown): SecurityConfig | null {
       preset: isPreset(discreet.preset) ? discreet.preset : 'normal',
     },
     duress: duressPin ? { pin: duressPin, wipe: duressRaw?.wipe === true } : null,
+    decoyLook: normalizeDecoyLook(value.decoyLook),
     updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : Date.now(),
   };
 }

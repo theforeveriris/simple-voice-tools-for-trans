@@ -4,15 +4,30 @@
  * 刻意不挂载主应用的任何页面或 store：这里没有真实记录、设置、AI Key 或音频，
  * 只有一份内存里的演示数据。它属于界面层安全模式，不是加密；
  * 真实数据仍在 IndexedDB 里，拿得到设备与开发者工具的人仍可能提取。
+ *
+ * 外观由「设置 → 安全 → 伪装空间」配置（模板 / 应用名 / 副标题 / 示例条目），
+ * 只随安全配置存本机，不参与导出、云备份与局域网同步。
+ * 模板：语音练习 / 备忘录 / 待办 / 记账——所有行文与数字都是本地演示数据。
  */
 
 import { useEffect, useState } from 'react';
-import { LockKeyhole, Mic, Square } from 'lucide-react';
+import { Check, LockKeyhole, Mic, Square } from 'lucide-react';
 import { t } from '@/i18n';
 import { useI18n } from '@/i18n/hook';
+import { useSecurity } from '@/lib/security/hook';
+import {
+  DEFAULT_DECOY_LOOK,
+  decoyDefaultItems,
+  decoyDefaultSubtitle,
+  decoyDefaultTitle,
+  decoyFakeDate,
+  decoyLedgerAmount,
+  formatDecoyMoney,
+} from '@/lib/security/decoy';
 import { lockNowSafely } from '@/lib/security/manualLock';
 import { createDemoRecord } from '@/lib/audio/demo';
 import type { AnalysisRecord } from '@/types';
+import { cn } from '@/lib/utils';
 
 function formatClock(total: number): string {
   const m = Math.floor(total / 60);
@@ -20,12 +35,197 @@ function formatClock(total: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+/* ------------------------------ 语音练习模板 ------------------------------ */
+
+function VoiceBody({
+  tab,
+  onTab,
+  records,
+  recording,
+  seconds,
+  onToggle,
+}: {
+  tab: 'test' | 'history';
+  onTab: (tab: 'test' | 'history') => void;
+  records: AnalysisRecord[];
+  recording: boolean;
+  seconds: number;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <div className="flex gap-1.5">
+        {(['test', 'history'] as const).map((item) => (
+          <button
+            key={item}
+            onClick={() => onTab(item)}
+            className={cn(
+              'rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors',
+              tab === item ? 'bg-accent text-on-accent' : 'bg-card text-ink-2',
+            )}
+          >
+            {t(item === 'test' ? 'nav.test' : 'nav.history')}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'test' ? (
+        <div className="card-surface flex flex-col items-center gap-4 px-5 py-8 text-center">
+          {records.length === 0 ? (
+            <>
+              <p className="text-sm font-semibold text-ink">{t('history.emptyTitle')}</p>
+              <p className="max-w-xs text-xs leading-relaxed text-ink-2">{t('decoy.emptyHint')}</p>
+            </>
+          ) : (
+            <p className="text-sm font-semibold text-ink">{t('decoy.readyTitle')}</p>
+          )}
+          <button
+            onClick={onToggle}
+            aria-label={t(recording ? 'nav.recordStopAria' : 'nav.recordStartAria')}
+            className="relative grid size-24 place-items-center rounded-full bg-accent text-on-accent shadow-[0_12px_34px_rgba(28,25,45,0.18)] transition-transform active:scale-95"
+          >
+            {recording ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
+          </button>
+          <p className="text-xs tabular-nums text-ink-2">
+            {recording ? t('assistant.voiceRecording', { time: formatClock(seconds) }) : t('decoy.startHint')}
+          </p>
+        </div>
+      ) : records.length === 0 ? (
+        <div className="card-surface flex flex-col items-center gap-2 px-5 py-10 text-center">
+          <p className="text-sm font-semibold text-ink">{t('history.emptyTitle')}</p>
+          <p className="max-w-xs text-xs leading-relaxed text-ink-2">{t('decoy.emptyHint')}</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {records.map((record) => (
+            <div key={record.id} className="card-surface flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink">
+                  {new Date(record.createdAt).toLocaleString(undefined, {
+                    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                  })}
+                </p>
+                <p className="text-[11px] text-ink-2">
+                  {t('mode.reading')} · {record.durationSec.toFixed(1)} s
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-semibold tabular-nums text-ink">
+                  {record.stats.avgF0 != null ? `${Math.round(record.stats.avgF0)} Hz` : '—'}
+                </p>
+                <p className="text-[10px] text-ink-2">{t('analysis.avgF0')}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------- 备忘录模板 ------------------------------- */
+
+function NotesBody({ items }: { items: string[] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {items.map((text, index) => (
+        <div key={`${index}-${text}`} className="card-surface p-4">
+          <p className="text-sm font-medium text-ink">{text}</p>
+          <p className="mt-1 text-[11px] tabular-nums text-ink-2">{decoyFakeDate(index)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* -------------------------------- 待办模板 -------------------------------- */
+
+function TasksBody({
+  items,
+  done,
+  onToggle,
+}: {
+  items: string[];
+  done: ReadonlySet<number>;
+  onToggle: (index: number) => void;
+}) {
+  return (
+    <div className="card-surface px-4">
+      {items.map((text, index) => {
+        const checked = done.has(index);
+        return (
+          <button
+            key={`${index}-${text}`}
+            type="button"
+            onClick={() => onToggle(index)}
+            className="flex w-full items-center gap-3 border-t border-black/[0.04] py-3 text-left first:border-t-0"
+          >
+            <span
+              className={cn(
+                'grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors',
+                checked ? 'border-accent bg-accent' : 'border-black/20',
+              )}
+            >
+              {checked && <Check size={12} strokeWidth={3} className="text-on-accent" />}
+            </span>
+            <span className={cn('text-sm', checked ? 'text-ink-2 line-through' : 'text-ink')}>
+              {text}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* -------------------------------- 记账模板 -------------------------------- */
+
+function LedgerBody({ items }: { items: string[] }) {
+  const rows = items.map((text) => ({ text, amount: decoyLedgerAmount(text) }));
+  const total = rows.reduce((sum, row) => sum + row.amount, 0);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="card-surface p-4">
+        <p className="text-[11px] text-ink-2">{t('decoy.ledgerTotal')}</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums text-ink">{formatDecoyMoney(total)}</p>
+      </div>
+      <div className="card-surface px-4">
+        {rows.map(({ text, amount }) => (
+          <div
+            key={text}
+            className="flex items-center justify-between gap-3 border-t border-black/[0.04] py-3 first:border-t-0"
+          >
+            <span className="truncate text-sm text-ink">{text}</span>
+            <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">
+              {formatDecoyMoney(amount)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------- 主界面 --------------------------------- */
+
 export function DecoyApp() {
   useI18n();
+  const security = useSecurity();
+  const look = security.decoyLook ?? DEFAULT_DECOY_LOOK;
+  const template = look.template;
+  const title = look.title || decoyDefaultTitle(template);
+  const subtitle = look.subtitle || decoyDefaultSubtitle(template);
+  const items = look.items.length > 0 ? look.items : decoyDefaultItems(template);
+
+  // 语音模板的演示状态
   const [tab, setTab] = useState<'test' | 'history'>('test');
   const [records, setRecords] = useState<AnalysisRecord[]>([]);
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  // 待办模板的勾选（内存态，确定性初始值）
+  const [done, setDone] = useState<Set<number>>(
+    () => new Set(items.map((_, index) => index).filter((index) => index % 4 === 2)),
+  );
 
   useEffect(() => {
     if (!recording) return;
@@ -33,7 +233,7 @@ export function DecoyApp() {
     return () => clearInterval(timer);
   }, [recording]);
 
-  const toggle = () => {
+  const toggleRecording = () => {
     if (!recording) {
       setSeconds(0);
       setRecording(true);
@@ -57,85 +257,47 @@ export function DecoyApp() {
     <div className="min-h-dvh bg-surface text-ink">
       <div className="mx-auto flex w-full max-w-lg flex-col gap-5 px-5 pt-8 pb-10">
         <header className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-base font-semibold">Simple Voice Tool</p>
-            <p className="text-[11px] text-ink-2">{t('decoy.subtitle')}</p>
+          <div className="min-w-0">
+            <p className="truncate text-base font-semibold">{title}</p>
+            <p className="truncate text-[11px] text-ink-2">{subtitle}</p>
           </div>
           <button
             onClick={lock}
             aria-label={t('decoy.lock')}
-            className="grid size-10 place-items-center rounded-full bg-card text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.05)] transition-transform active:scale-90"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-card text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.05)] transition-transform active:scale-90"
           >
             <LockKeyhole size={17} />
           </button>
         </header>
 
-        <div className="flex gap-1.5">
-          {(['test', 'history'] as const).map((item) => (
-            <button
-              key={item}
-              onClick={() => setTab(item)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                tab === item ? 'bg-accent text-on-accent' : 'bg-card text-ink-2'
-              }`}
-            >
-              {t(item === 'test' ? 'nav.test' : 'nav.history')}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'test' ? (
-          <div className="card-surface flex flex-col items-center gap-4 px-5 py-8 text-center">
-            {records.length === 0 ? (
-              <>
-                <p className="text-sm font-semibold text-ink">{t('history.emptyTitle')}</p>
-                <p className="max-w-xs text-xs leading-relaxed text-ink-2">{t('decoy.emptyHint')}</p>
-              </>
-            ) : (
-              <p className="text-sm font-semibold text-ink">{t('decoy.readyTitle')}</p>
-            )}
-            <button
-              onClick={toggle}
-              aria-label={t(recording ? 'nav.recordStopAria' : 'nav.recordStartAria')}
-              className="relative grid size-24 place-items-center rounded-full bg-accent text-on-accent shadow-[0_12px_34px_rgba(28,25,45,0.18)] transition-transform active:scale-95"
-            >
-              {recording ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
-            </button>
-            <p className="text-xs tabular-nums text-ink-2">
-              {recording ? t('assistant.voiceRecording', { time: formatClock(seconds) }) : t('decoy.startHint')}
-            </p>
-          </div>
-        ) : records.length === 0 ? (
-          <div className="card-surface flex flex-col items-center gap-2 px-5 py-10 text-center">
-            <p className="text-sm font-semibold text-ink">{t('history.emptyTitle')}</p>
-            <p className="max-w-xs text-xs leading-relaxed text-ink-2">{t('decoy.emptyHint')}</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {records.map((record) => (
-              <div key={record.id} className="card-surface flex items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink">
-                    {new Date(record.createdAt).toLocaleString(undefined, {
-                      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-                    })}
-                  </p>
-                  <p className="text-[11px] text-ink-2">
-                    {t('mode.reading')} · {record.durationSec.toFixed(1)} s
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold tabular-nums text-ink">
-                    {record.stats.avgF0 != null ? `${Math.round(record.stats.avgF0)} Hz` : '—'}
-                  </p>
-                  <p className="text-[10px] text-ink-2">{t('analysis.avgF0')}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+        {template === 'voice' && (
+          <VoiceBody
+            tab={tab}
+            onTab={setTab}
+            records={records}
+            recording={recording}
+            seconds={seconds}
+            onToggle={toggleRecording}
+          />
         )}
+        {template === 'notes' && <NotesBody items={items} />}
+        {template === 'tasks' && (
+          <TasksBody
+            items={items}
+            done={done}
+            onToggle={(index) => setDone((prev) => {
+              const next = new Set(prev);
+              if (next.has(index)) next.delete(index);
+              else next.add(index);
+              return next;
+            })}
+          />
+        )}
+        {template === 'ledger' && <LedgerBody items={items} />}
 
-        <p className="mt-auto text-center text-[10px] leading-relaxed text-ink-2/70">{t('decoy.aboutText')}</p>
+        <p className="mt-auto text-center text-[10px] leading-relaxed text-ink-2/70">
+          {template === 'voice' ? t('decoy.aboutText') : t('decoy.footerLocal')}
+        </p>
       </div>
     </div>
   );

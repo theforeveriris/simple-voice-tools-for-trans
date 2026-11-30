@@ -47,11 +47,13 @@ import {
   saveSecurityConfig,
   setDiscreetHint,
 } from './store';
+import { normalizeDecoyLook } from './decoy';
 import { AUTO_LOCK_MS } from './attempts';
 import type {
   AttemptState,
   BiometricConfig,
   ChangeResult,
+  DecoyAppearance,
   DiscreetPreset,
   SecurityConfig,
   SecuritySnapshot,
@@ -94,6 +96,7 @@ function buildSnapshot(): SecuritySnapshot {
       && config?.enabled === true,
     hasDuressPin: config?.duress?.pin != null,
     duressWipe: config?.duress?.wipe === true,
+    decoyLook: config?.enabled === true ? (config.decoyLook ?? null) : null,
     decoy: config?.enabled === true && !locked && decoy,
   };
 }
@@ -682,6 +685,18 @@ export async function setDiscreetPreset(preset: DiscreetPreset): Promise<void> {
   await persistConfig();
   setDiscreetHint(preset);
   await applyDiscreetPreset(preset);
+  emit();
+}
+
+/** 保存伪装空间外观（仅本机安全配置；不影响真实数据与设置导出） */
+export async function setDecoyAppearance(look: DecoyAppearance): Promise<void> {
+  if (!config?.enabled) return;
+  config = {
+    ...config,
+    decoyLook: normalizeDecoyLook(look),
+    updatedAt: Date.now(),
+  };
+  await persistConfig();
   emit();
 }
 

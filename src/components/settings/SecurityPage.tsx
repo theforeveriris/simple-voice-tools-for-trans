@@ -12,6 +12,7 @@ import {
   Shield,
   ShieldAlert,
   Smartphone,
+  VenetianMask,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
@@ -30,11 +31,18 @@ import { lockNowSafely } from '@/lib/security/manualLock';
 import {
   setBackgroundMask,
   setBiometric,
+  setDecoyAppearance,
   setDiscreetPreset,
   setDuressWipe,
   setSecureScreen,
 } from '@/lib/security/state';
-import type { DiscreetPreset } from '@/lib/security/types';
+import {
+  DECOY_TEMPLATE_OPTIONS,
+  decoyDefaultItems,
+  decoyDefaultSubtitle,
+  decoyDefaultTitle,
+} from '@/lib/security/decoy';
+import type { DecoyTemplate, DiscreetPreset } from '@/lib/security/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -77,6 +85,13 @@ const PRESET_LABEL: Record<DiscreetPreset, 'security.discreetNormal' | 'security
   audioJournal: 'security.discreetAudioJournal',
 };
 
+const DECOY_TEMPLATE_LABEL: Record<DecoyTemplate, 'security.decoyTemplateVoice' | 'security.decoyTemplateNotes' | 'security.decoyTemplateTasks' | 'security.decoyTemplateLedger'> = {
+  voice: 'security.decoyTemplateVoice',
+  notes: 'security.decoyTemplateNotes',
+  tasks: 'security.decoyTemplateTasks',
+  ledger: 'security.decoyTemplateLedger',
+};
+
 export function SecurityPage({ onBack }: { onBack: () => void }) {
   useI18n();
   const security = useSecurity();
@@ -89,6 +104,11 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const [availability, setAvailability] = useState<BiometricAvailability | null>(null);
   const [pendingPreset, setPendingPreset] = useState<DiscreetPreset | null>(null);
   const [busy, setBusy] = useState(false);
+  // 伪装空间编辑器（初始值取当前安全配置；保存为「失焦 / 点选」即写，不弹保存按钮）
+  const [decoyTemplate, setDecoyTemplate] = useState<DecoyTemplate>(security.decoyLook?.template ?? 'voice');
+  const [decoyTitle, setDecoyTitle] = useState(security.decoyLook?.title ?? '');
+  const [decoySubtitle, setDecoySubtitle] = useState(security.decoyLook?.subtitle ?? '');
+  const [decoyItems, setDecoyItems] = useState((security.decoyLook?.items ?? []).join('\n'));
 
   const android = isNative;
   const biometricOn = security.biometric.android !== 'none' || security.biometric.web || security.biometric.windows;
@@ -100,6 +120,25 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const toggleLock = (enabled: boolean) => {
     if (enabled) setSetupOpen(true);
     else setDisableOpen(true);
+  };
+
+  /** 保存伪装空间外观（只写本机安全配置；字段裁剪在 state 层完成） */
+  const persistDecoy = (next?: { template?: DecoyTemplate; title?: string; subtitle?: string; items?: string }) => {
+    void setDecoyAppearance({
+      template: next?.template ?? decoyTemplate,
+      title: next?.title ?? decoyTitle,
+      subtitle: next?.subtitle ?? decoySubtitle,
+      items: (next?.items ?? decoyItems).split('\n'),
+    }).catch(() => toast.error(t('security.changeFailed')));
+  };
+
+  const resetDecoy = () => {
+    setDecoyTemplate('voice');
+    setDecoyTitle('');
+    setDecoySubtitle('');
+    setDecoyItems('');
+    void setDecoyAppearance({ template: 'voice', title: '', subtitle: '', items: [] })
+      .catch(() => toast.error(t('security.changeFailed')));
   };
 
   const enableBiometric = async () => {
@@ -249,6 +288,78 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
             </SettingRow>
           )}
           <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.duressNotice')}</p>
+        </SettingsSection>
+      )}
+
+      {security.enabled && (
+        <SettingsSection icon={VenetianMask} title={t('security.decoyLookSection')}>
+          <p className="px-1 text-[10px] leading-relaxed text-ink-2">{t('security.decoyLookDesc')}</p>
+
+          <SettingRow label={t('security.decoyTemplate')} stacked>
+            <div className="flex flex-wrap gap-1.5">
+              {DECOY_TEMPLATE_OPTIONS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    setDecoyTemplate(option);
+                    persistDecoy({ template: option });
+                  }}
+                  className={cn(
+                    'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                    decoyTemplate === option ? 'bg-accent text-on-accent' : 'bg-surface-hi text-ink-2',
+                  )}
+                >
+                  {t(DECOY_TEMPLATE_LABEL[option])}
+                </button>
+              ))}
+            </div>
+          </SettingRow>
+
+          <SettingRow label={t('security.decoyTitleLabel')} stacked>
+            <input
+              value={decoyTitle}
+              onChange={(e) => setDecoyTitle(e.target.value)}
+              onBlur={() => persistDecoy()}
+              maxLength={40}
+              placeholder={decoyDefaultTitle(decoyTemplate)}
+              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+            />
+          </SettingRow>
+
+          <SettingRow label={t('security.decoySubtitleLabel')} stacked>
+            <input
+              value={decoySubtitle}
+              onChange={(e) => setDecoySubtitle(e.target.value)}
+              onBlur={() => persistDecoy()}
+              maxLength={60}
+              placeholder={decoyDefaultSubtitle(decoyTemplate)}
+              className="w-full rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+            />
+          </SettingRow>
+
+          {decoyTemplate !== 'voice' && (
+            <SettingRow label={t('security.decoyItemsLabel')} stacked>
+              <textarea
+                value={decoyItems}
+                onChange={(e) => setDecoyItems(e.target.value)}
+                onBlur={() => persistDecoy()}
+                rows={4}
+                placeholder={decoyDefaultItems(decoyTemplate).join('\n')}
+                className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 text-sm leading-relaxed text-ink outline-none placeholder:text-ink-2/60 focus:border-accent"
+              />
+            </SettingRow>
+          )}
+
+          <SettingRow label={t('security.decoyReset')}>
+            <button
+              type="button"
+              onClick={resetDecoy}
+              className="rounded-full bg-surface-hi px-3 py-1.5 text-xs font-medium text-ink-2"
+            >
+              {t('security.decoyReset')}
+            </button>
+          </SettingRow>
         </SettingsSection>
       )}
 

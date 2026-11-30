@@ -46,6 +46,23 @@ export interface DuressConfig {
   wipe: boolean;
 }
 
+/** 伪装空间模板（第二 PIN 解锁后显示的演示界面） */
+export type DecoyTemplate = 'voice' | 'notes' | 'tasks' | 'ledger';
+
+/**
+ * 伪装空间外观。只随安全配置存本机（不参与设置导出 / 云备份 / 局域网同步）；
+ * 空字符串 / 空数组表示使用模板默认文案。
+ */
+export interface DecoyAppearance {
+  template: DecoyTemplate;
+  /** 应用名（≤40 字符） */
+  title: string;
+  /** 副标题（≤60 字符） */
+  subtitle: string;
+  /** 示例条目（≤8 条，每条 ≤80 字符） */
+  items: string[];
+}
+
 export interface SecurityConfig {
   version: 1;
   enabled: boolean;
@@ -55,6 +72,8 @@ export interface SecurityConfig {
   privacy: SecurityPrivacy;
   discreet: { preset: DiscreetPreset };
   duress?: DuressConfig | null;
+  /** 伪装空间外观（可选；旧配置无此字段时按默认模板渲染） */
+  decoyLook?: DecoyAppearance | null;
   updatedAt: number;
 }
 
@@ -100,6 +119,8 @@ export interface SecuritySnapshot {
   hasDuressPin: boolean;
   /** 第二 PIN 是否同时清空本机数据 */
   duressWipe: boolean;
+  /** 伪装空间外观（未配置时为 null，按默认模板渲染） */
+  decoyLook: DecoyAppearance | null;
   /** 当前会话由第二 PIN 解锁：只渲染空的演示资料库 */
   decoy: boolean;
 }
