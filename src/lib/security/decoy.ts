@@ -75,14 +75,16 @@ export function normalizeDecoyLook(value: unknown): DecoyAppearance | null {
 }
 
 /**
- * 组装自定义伪装文档：CSP 头 + 用户 HTML/CSS/JS。
+ * 组装自定义伪装文档：CSP 头 + 主题变量 + 用户 HTML/CSS/JS。
  *
  * - CSP 在文档最前面：断网、禁表单、禁 worker；沙箱 iframe 另有限制
  *   （无 same-origin，拿不到父页面存储与 DOM）。
+ * - themeVars：把父页面的 --c-* 主题变量注入为 :root，让自定义页
+ *   可直接写 rgb(var(--c-surface-rgb)) 跟随深浅色。
  * - `</script>` / `</style>` 从用户代码里转义，避免提前闭合标签把
  *   后续内容当作 HTML 渲染（这是排版问题，不是安全边界）。
  */
-export function buildDecoyDocument(code: DecoyCode): string {
+export function buildDecoyDocument(code: DecoyCode, themeVars = ''): string {
   const css = code.css.replace(/<\/style/gi, '<\\/style');
   const js = code.js.replace(/<\/script/gi, '<\\/script');
   const lang = localeTag().replace(/"/g, '');
@@ -94,6 +96,7 @@ export function buildDecoyDocument(code: DecoyCode): string {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta http-equiv="Content-Security-Policy" content="${DECOY_CSP.replace(/"/g, '&quot;')}">`,
     '<meta name="referrer" content="no-referrer">',
+    themeVars ? `<style>:root{${themeVars}}</style>` : '',
     `<style>${css}</style>`,
     '</head>',
     '<body>',
@@ -103,6 +106,49 @@ export function buildDecoyDocument(code: DecoyCode): string {
     '</html>',
   ].join('\n');
 }
+
+/** 当前主题的 CSS 变量（直接注入沙箱文档，自定义代码可用 rgb(var(--c-*))) */
+export function decoyThemeVars(): string {
+  if (typeof window === 'undefined') return '';
+  const styles = getComputedStyle(document.documentElement);
+  const names = [
+    '--c-surface-rgb', '--c-card-rgb', '--c-surface-hi-rgb',
+    '--c-ink-rgb', '--c-ink-2-rgb',
+    '--c-accent-rgb', '--c-on-accent-rgb', '--c-accent-soft-rgb', '--c-on-accent-soft-rgb',
+    '--c-line-rgb',
+  ];
+  return names
+    .map((name) => {
+      const value = styles.getPropertyValue(name).trim();
+      return value ? `${name}: ${value};` : '';
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** 编辑器「从示例开始」的示例代码（纯本地演示，无网络请求） */
+export const DECOY_CODE_SAMPLE: DecoyCode = {
+  html: [
+    '<main>',
+    '  <h1>我的备忘录</h1>',
+    '  <label class="item"><input type="checkbox" checked> 买牛奶和鸡蛋</label>',
+    '  <label class="item"><input type="checkbox"> 周五交房租</label>',
+    '  <label class="item"><input type="checkbox"> 给妈妈回电话</label>',
+    '  <p class="tip">示例页面 · 可自由修改</p>',
+    '</main>',
+  ].join('\n'),
+  css: [
+    'body{margin:0;padding:32px;background:#faf7f2;color:#2b2b2b;font-family:system-ui,sans-serif}',
+    'h1{font-size:22px;margin:0 0 20px}',
+    '.item{display:block;padding:12px 0;border-bottom:1px solid #eee;font-size:15px}',
+    '.tip{margin-top:28px;font-size:11px;color:#aaa}',
+  ].join('\n'),
+  js: [
+    "document.querySelectorAll('input[type=checkbox]').forEach((el) => {",
+    "  el.addEventListener('change', () => { el.parentElement.style.opacity = el.checked ? '0.55' : '1'; });",
+    '});',
+  ].join('\n'),
+};
 
 /** 自定义模板是否已有可用代码（全空时回退默认模板） */
 export function hasDecoyCode(code: DecoyCode): boolean {

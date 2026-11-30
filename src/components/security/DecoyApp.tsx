@@ -24,6 +24,7 @@ import {
   decoyFakeDate,
   decoyFeed,
   decoyLedgerAmount,
+  decoyThemeVars,
   formatDecoyMoney,
   hasDecoyCode,
 } from '@/lib/security/decoy';
@@ -320,7 +321,7 @@ export function DecoyApp() {
           title={t('security.decoyTemplateCustom')}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
-          srcDoc={buildDecoyDocument(look.code)}
+          srcDoc={buildDecoyDocument(look.code, decoyThemeVars())}
           className="absolute inset-0 h-full w-full border-0 bg-surface"
         />
         {look.hideLock ? (

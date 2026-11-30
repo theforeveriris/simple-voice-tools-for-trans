@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
+  DECOY_CODE_SAMPLE,
   MAX_DECOY_CODE,
   MAX_DECOY_ITEMS,
   MAX_DECOY_ITEM_CHARS,
@@ -107,6 +108,23 @@ describe('buildDecoyDocument', () => {
     // 用户内容里的闭合标签被转义，不会再出现第二个真实的 </script> / </style>
     expect(doc.split('</script>').length - 1).toBe(1);
     expect(doc.split('</style>').length - 1).toBe(1);
+  });
+
+  it('注入主题变量（自定义页可跟随深浅色）', () => {
+    const doc = buildDecoyDocument(
+      { html: '', css: '', js: '' },
+      '--c-surface-rgb: 250 247 242; --c-ink-rgb: 44 39 55;',
+    );
+    expect(doc).toContain('--c-surface-rgb: 250 247 242');
+    expect(doc).toContain('--c-ink-rgb: 44 39 55');
+  });
+
+  it('示例代码三段都非空且不含外链', () => {
+    expect(DECOY_CODE_SAMPLE.html.length).toBeGreaterThan(0);
+    expect(DECOY_CODE_SAMPLE.css.length).toBeGreaterThan(0);
+    expect(DECOY_CODE_SAMPLE.js.length).toBeGreaterThan(0);
+    const all = DECOY_CODE_SAMPLE.html + DECOY_CODE_SAMPLE.css + DECOY_CODE_SAMPLE.js;
+    expect(all).not.toMatch(/https?:\/\//);
   });
 });
 

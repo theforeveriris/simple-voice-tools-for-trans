@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   EyeOff,
   Fingerprint,
@@ -37,11 +38,13 @@ import {
   setSecureScreen,
 } from '@/lib/security/state';
 import {
+  DECOY_CODE_SAMPLE,
   DECOY_TEMPLATE_OPTIONS,
   buildDecoyDocument,
   decoyDefaultItems,
   decoyDefaultSubtitle,
   decoyDefaultTitle,
+  decoyThemeVars,
 } from '@/lib/security/decoy';
 import type { DecoyTemplate, DiscreetPreset } from '@/lib/security/types';
 import {
@@ -117,6 +120,8 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const [decoyHideLock, setDecoyHideLock] = useState(security.decoyLook?.hideLock ?? false);
   // 预览不随输入实时运行（用户代码里的死循环会卡住页面），点按钮才刷新
   const [previewDoc, setPreviewDoc] = useState('');
+  // 预览宽度：诱饵主要在手机上看，默认手机宽
+  const [previewPhone, setPreviewPhone] = useState(true);
 
   const android = isNative;
   const biometricOn = security.biometric.android !== 'none' || security.biometric.web || security.biometric.windows;
@@ -167,6 +172,31 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       code: { html: '', css: '', js: '' },
       hideLock: false,
     }).catch(() => toast.error(t('security.changeFailed')));
+  };
+
+  /** 代码框里的 Tab 插入两个空格（不离开焦点），否则写 JS 很痛苦 */
+  const insertTab = (
+    e: ReactKeyboardEvent<HTMLTextAreaElement>,
+    value: string,
+    setValue: (next: string) => void,
+  ) => {
+    if (e.key !== 'Tab') return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    setValue(`${value.slice(0, start)}  ${value.slice(end)}`);
+    requestAnimationFrame(() => {
+      el.selectionStart = el.selectionEnd = start + 2;
+    });
+  };
+
+  /** 用示例代码填满三个输入框（并立即保存） */
+  const loadDecoySample = () => {
+    setDecoyHtml(DECOY_CODE_SAMPLE.html);
+    setDecoyCss(DECOY_CODE_SAMPLE.css);
+    setDecoyJs(DECOY_CODE_SAMPLE.js);
+    persistDecoy({ code: { ...DECOY_CODE_SAMPLE } });
   };
 
   const enableBiometric = async () => {
@@ -364,6 +394,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   onBlur={() => persistDecoy()}
                   rows={6}
                   spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyHtml, setDecoyHtml)}
                   placeholder={'<h1>我的备忘录</h1>\n<p>今天也要加油。</p>'}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
@@ -375,6 +406,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   onBlur={() => persistDecoy()}
                   rows={5}
                   spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyCss, setDecoyCss)}
                   placeholder={'body { font-family: sans-serif; padding: 24px; background: #faf7f2; color: #222; }'}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
@@ -386,27 +418,71 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                   onBlur={() => persistDecoy()}
                   rows={5}
                   spellCheck={false}
+                  onKeyDown={(e) => insertTab(e, decoyJs, setDecoyJs)}
                   placeholder={"console.log('hello');"}
                   className="w-full resize-y rounded-xl border border-line bg-card px-3 py-2 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-2/50 focus:border-accent"
                 />
               </SettingRow>
               <SettingRow label={t('security.decoyCodePreview')} stacked>
                 <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDoc(buildDecoyDocument({ html: decoyHtml, css: decoyCss, js: decoyJs }))}
-                    className="self-start rounded-full bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
-                  >
-                    {t('security.decoyCodePreview')}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(buildDecoyDocument(
+                        { html: decoyHtml, css: decoyCss, js: decoyJs },
+                        decoyThemeVars(),
+                      ))}
+                      className="rounded-full bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
+                    >
+                      {t('security.decoyCodePreview')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={loadDecoySample}
+                      className="rounded-full bg-surface-hi px-3 py-1.5 text-xs font-medium text-ink-2"
+                    >
+                      {t('security.decoyCodeSample')}
+                    </button>
+                    <div className="ml-auto flex items-center rounded-full bg-surface-hi p-0.5" role="group">
+                      <button
+                        type="button"
+                        aria-pressed={previewPhone}
+                        onClick={() => setPreviewPhone(true)}
+                        className={cn(
+                          'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          previewPhone ? 'bg-card text-ink shadow-sm' : 'text-ink-2',
+                        )}
+                      >
+                        {t('security.decoyPreviewPhone')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={!previewPhone}
+                        onClick={() => setPreviewPhone(false)}
+                        className={cn(
+                          'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          !previewPhone ? 'bg-card text-ink shadow-sm' : 'text-ink-2',
+                        )}
+                      >
+                        {t('security.decoyPreviewDesktop')}
+                      </button>
+                    </div>
+                  </div>
                   {previewDoc && (
-                    <iframe
-                      title={t('security.decoyCodePreview')}
-                      sandbox="allow-scripts"
-                      referrerPolicy="no-referrer"
-                      srcDoc={previewDoc}
-                      className="h-56 w-full rounded-xl border border-line bg-white"
-                    />
+                    <div
+                      className={cn(
+                        'mx-auto w-full overflow-hidden rounded-xl border border-line bg-white transition-[max-width]',
+                        previewPhone ? 'max-w-[320px]' : 'max-w-full',
+                      )}
+                    >
+                      <iframe
+                        title={t('security.decoyCodePreview')}
+                        sandbox="allow-scripts"
+                        referrerPolicy="no-referrer"
+                        srcDoc={previewDoc}
+                        className="h-64 w-full border-0 bg-white"
+                      />
+                    </div>
                   )}
                 </div>
               </SettingRow>
