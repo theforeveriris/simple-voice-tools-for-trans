@@ -233,7 +233,7 @@ src/
 │   │   ├── golden.test.ts        # 黄金样本回归测试（源-滤波合成，精确真值）
 │   │   ├── validation/           # 参数验证套件（构造真值 + Praat 交叉验证）
 │   │   └── demo.ts / spectrogram.ts / testHelpers.ts + 其余 *.test.ts
-│   ├── backup/                   # github（设备流）/ webdav / local（目录句柄）/ crypto（AES-GCM）
+│   ├── backup/                   # webdav / local（目录句柄）/ crypto（AES-GCM）
 │   ├── sync/                     # 局域网点对点同步（WebRTC 信令 / 记录与音频传输）
 │   ├── lua/                      # Lua 脚本引擎（建议规则 / 分享卡 / 声音花 / 导出桥）
 │   ├── export/                   # csv / shareCard（PNG）/ backup（ZIP）/ settings / interactiveHtml /

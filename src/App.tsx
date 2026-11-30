@@ -29,6 +29,7 @@ import { applyTheme, presetSpec } from '@/lib/theme/monet';
 import { applyCustomTheme } from '@/lib/theme/customTheme';
 import { applyBgImage } from '@/lib/theme/bgImage';
 import { smoothThemeChange } from '@/lib/theme/smooth';
+import { cleanupLegacyGithubBackup } from '@/lib/backup/legacyCleanup';
 import { startAmbientLoop, watchAuroraHours } from '@/lib/theme/ambient';
 import { createDemoRecord } from '@/lib/audio/demo';
 import { analyzeAudioFile, takeSharedFile, importErrorKey } from '@/lib/audio/importAudio';
@@ -148,6 +149,11 @@ function App() {
   const [displayedTab, setDisplayedTab] = useState<ViewType>(currentTab);
   const aiOverlayOpen = aiWorkspace
     && (displayedTab === 'analysis' || displayedTab === 'history' || displayedTab === 'settings');
+  // 已移除的 GitHub 云备份：启动时一次性清理本机残留令牌（gh:*），
+  // 避免删除功能后凭据仍留在 IndexedDB 里无处可删
+  useEffect(() => {
+    void cleanupLegacyGithubBackup();
+  }, []);
   useEffect(() => {
     if (currentTab === displayedTab) return;
     startTransition(() => setDisplayedTab(currentTab));
