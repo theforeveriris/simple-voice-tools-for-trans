@@ -197,6 +197,7 @@ function TasksBody({
             key={`${index}-${text}`}
             type="button"
             onClick={() => onToggle(index)}
+            aria-pressed={checked}
             className="flex w-full items-center gap-3 border-t border-black/[0.04] py-3 text-left first:border-t-0"
           >
             <span
