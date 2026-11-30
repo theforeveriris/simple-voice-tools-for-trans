@@ -1,7 +1,7 @@
 # 记录导出格式开放标准（records v2）
 
-Simple Voice Tool for Trans 的所有记录数据（手动导出 JSON、完整备份 ZIP 内的 `records.json`、
-GitHub 云备份）共用同一开放格式。外部工具可以按本文档与
+Simple Voice Tool for Trans 的所有记录数据（手动导出 JSON完整备份 ZIP 内的 `records.json`、
+）共用同一开放格式。外部工具可以按本文档与
 [records-v2.schema.json](schema/records-v2.schema.json)（JSON Schema 2020-12）直接读写。
 
 ## 设计原则

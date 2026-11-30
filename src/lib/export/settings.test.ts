@@ -15,7 +15,6 @@ const SAMPLE: AppSettings = {
   targetF0Min: 155,
   targetF0Max: 230,
   bandBounds: [90, 170, 185, 260],
-  githubClientId: 'Iv23lixxxx',
   llmBaseUrl: 'https://api.example.com/v1',
   llmModelId: 'deepseek-chat',
   llmExtraRules: ['优先评估共鸣', '不要比较不同模式'],
@@ -47,7 +46,6 @@ describe('parseSettingsPayload', () => {
     expect(parsed.ageGroup).toBe('adolescent');
     expect(parsed.targetF0Min).toBe(155);
     expect(parsed.bandBounds).toEqual([90, 170, 185, 260]);
-    expect(parsed.githubClientId).toBe('Iv23lixxxx');
     expect(parsed.mobileSpark).toBe(true);
     // 大模型配置随导出往返（apiKey 除外）
     expect(parsed.llmBaseUrl).toBe('https://api.example.com/v1');

@@ -128,7 +128,7 @@ z-index: -1`，多层 radial-gradient + `blur(48px)`，`pride-drift` 32s 缓慢�
   过渡淡入，首帧不等待。
 - **备份**：ZIP 完整备份（手动 / 本地自动 / WebDAV 共用 `buildFullBackupZip`）
   打包 `bg-image/bg-image.{ext}` 条目，`importFullBackup` 恢复后立即生效；
-  设置导出 JSON 只带参数不带图；GitHub 云备份暂不含背景图。
+  设置导出 JSON 只带参数不带图。
 - **毛玻璃强度**共用 `prideGlassBlur` 设置；参数 UI 抽成 `BgImageControls`，
   在「图片背景」预设与组件外观的页面「图片」背景两种入口下复用同一份参数；
   后者用 compact 模式内联选图，焦点/模糊/压暗等折叠进「图片参数」。

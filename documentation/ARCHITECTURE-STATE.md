@@ -57,9 +57,6 @@ kv 仓库键清单：
 
 | 键 | 写入方 | 内容 |
 | --- | --- | --- |
-| `gh:token` | backup/github | GitHub 设备流令牌（含 refresh） |
-| `gh:login` | backup/github | 登录名 |
-| `gh:lastPush` | backup/github | 上次云备份时间 |
 | `webdav:config` | backup/webdav | WebDAV 凭据 |
 | `webdav:lastPush` | backup/webdav | 上次 WebDAV 云备份时间 |
 | `webdav:lastFingerprint` | backup/webdav | 上次 WebDAV 备份指纹（sha256 + 是否加密），用于跳过无变化的重复上传 |
@@ -88,7 +85,7 @@ kv 仓库键清单：
 破坏性变更必须在这里补迁移。现成实例：重算功能给记录追加了可选的
 `reanalyzedAt`（重算时间）与 `paramsFp`（算法参数指纹）字段（`types/index.ts`）。
 
-**云备份加密边界**：GitHub / WebDAV 云备份可选口令加密（AES-256-GCM + PBKDF2，
+**云备份加密边界**：WebDAV 云备份可选口令加密（AES-256-GCM + PBKDF2，
 见 `lib/backup/crypto.ts`）——上传前在本地加密，口令不落盘、跨设备凭口令恢复；
 手动 ZIP 备份与本地自动备份**始终明文**。
 
@@ -129,7 +126,7 @@ recorder.stop() → AnalysisRecord（内存）→ finishRecord（解码 + Worker
 ```
 
 导入音频（文件 / 系统分享）走 `analyzeAudioFile` → Worker 离线管线 →
-同一落库出口；GitHub / WebDAV / ZIP 备份从 IDB 全量读取（见 GUIDE-PWA.md）。
+同一落库出口；WebDAV / ZIP 备份从 IDB 全量读取（见 GUIDE-PWA.md）。
 
 ## 容量与配额
 

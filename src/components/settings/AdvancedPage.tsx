@@ -7,7 +7,7 @@
  *     下次录音或导入用新参数）
  *   - 脚本中心：Lua 脚本（建议规则 / 分享卡模板 / 花朵生成 / 自定义导出桥）
  * 已转正的能力迁出本页：外部音频导入 → 数据；实时练习视图、音区边界、
- * 训练建议模式 → 训练；GitHub 云备份 → 数据。
+ * 训练建议模式 → 训练。
  */
 
 import { ArrowLeft, SlidersHorizontal, RotateCcw, Cog } from 'lucide-react';

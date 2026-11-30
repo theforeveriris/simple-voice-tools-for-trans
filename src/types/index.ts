@@ -442,10 +442,6 @@ export interface AppSettings {
   splashScreen: boolean;
   /** 用声日记热力图周起始日：1 = 周一（默认），0 = 周日 */
   diaryWeekStart: 0 | 1;
-  /** GitHub 云备份：用户自己的 OAuth App / GitHub App Client ID（仅存本地） */
-  githubClientId?: string;
-  /** GitHub 云备份：目标私有仓库名 */
-  githubRepo?: string;
   /** 训练靶标：是否启用目标音高区间（测试页叠加目标带 + 达成率统计） */
   targetEnabled: boolean;
   /** 训练靶标：目标区间下限（Hz） */

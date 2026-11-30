@@ -172,7 +172,6 @@ src/
 │   │   ├── PrivacyPanel.tsx      # 数据去向面板（AI 请求日志已拆为独立子页）
 │   │   ├── LanSyncSection.tsx / SyncQr.tsx / QrScannerDialog.tsx # 局域网同步（二维码/扫码/粘贴）
 │   │   ├── BackupEncryptionSection.tsx / BackupPassphraseDialog.tsx  # 云备份口令加密
-│   │   ├── GithubBackupSection.tsx / ConnectGithubDialog.tsx         # GitHub 云备份
 │   │   ├── DocSheet.tsx / AboutTab.tsx    # 应用内文档浮层（guide.md 等）与关于页
 │   │   ├── EditStringsSheet.tsx  # 编辑词条浮层（用户自定义译文）
 │   │   └── TrainingSection.tsx / RecordingSection.tsx / ReminderSection.tsx / StorageUsage.tsx 等
@@ -299,7 +298,7 @@ docs/                             # ⚠️ 构建产物输出目录（vite outDi
   录音的启动失败会抛出异常，由 RecordBall 捕获并 toast；
 - `useHistoryStore`：`records`（新记录插头部）+ `hydrate` / `updateRecord`（备注）/
   增删清导入 / `getAllRecords()`（导出与备份的全量读）。IndexedDB（`svt` 库 v2，
-  records / audio / kv 三个仓库）承载持久化；kv 仓库存放 GitHub 备份令牌等敏感态，
+  records / audio / kv 三个仓库）承载持久化；kv 仓库存放 WebDAV 凭据等敏感态，
   不进 localStorage。写入失败降级为内存态并 toast；
 - 长音静音自动停止：循环内检测静音时长超过 `silenceStopSec`（门限取可调的
   `activeGateDb`，默认 -50 dB）

@@ -1,11 +1,11 @@
 /**
  * 云备份加密（AES-256-GCM + PBKDF2，全部走 WebCrypto）
  *
- * 覆盖范围：GitHub 私有库与 WebDAV 的云端上传内容（records JSON + 录音音频），
+ * 覆盖范围：WebDAV 的云端上传内容（records JSON + 录音音频），
  * 以及可选的本地手动 ZIP / 自动备份（localEnabled 开关，同一口令）。
  *
  * 关键设计——确定性 IV（SIV 式构造）：
- *   GitHub 备份按文件推送，靠对比 git blob SHA 跳过未变化的文件。
+ *   WebDAV 备份按文件比对指纹（sha256）跳过未变化的文件。
  *   AES-GCM 若用随机 IV，同一明文每次密文都不同，SHA 永远对不上、
  *   每次推送都会全量重传。因此 IV 取 SHA-256(域串 ‖ salt ‖ 明文) 前 12 字节：
  *   同一明文 → 同一密文（跳过逻辑成立）；不同明文 → IV 碰撞概率 ~2^-96，

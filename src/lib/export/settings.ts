@@ -43,7 +43,7 @@ export function buildSettingsPayload(settings: AppSettings): SettingsPayload {
 
 /** 可选字符串字段（不在 DEFAULT_SETTINGS 中，单独白名单） */
 const OPTIONAL_STRING_KEYS = [
-  'githubClientId', 'githubRepo', 'baselineRecordId', 'aiLanguage', 'aiGlossary',
+  'baselineRecordId', 'aiLanguage', 'aiGlossary',
   'llmBaseUrl', 'llmModelId', 'llmPromptOverride', 'llmActiveProfileId',
 ] as const;
 
