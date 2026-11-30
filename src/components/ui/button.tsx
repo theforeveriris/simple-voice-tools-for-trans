@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-300 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-colors duration-[var(--motion-fast)] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
@@ -13,13 +13,13 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/80 text-white hover:bg-destructive/90 backdrop-blur-md border border-destructive/30 shadow-lg shadow-destructive/20 hover:shadow-destructive/30 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
         outline:
-          "border border-white/20 bg-white/10 dark:bg-black/20 hover:bg-white/20 dark:hover:bg-black/30 backdrop-blur-md shadow-lg hover:shadow-xl transition-all duration-300",
+          "border border-white/20 bg-white/10 dark:bg-black/20 hover:bg-white/20 dark:hover:bg-black/30 backdrop-blur-md shadow-lg hover:shadow-xl",
         secondary:
           "bg-secondary/80 text-secondary-foreground hover:bg-secondary/90 backdrop-blur-md border border-white/20 shadow-lg hover:shadow-xl",
         ghost:
-          "hover:bg-accent/50 dark:hover:bg-accent/30 backdrop-blur-md transition-all duration-300",
+          "hover:bg-accent/50 dark:hover:bg-accent/30 backdrop-blur-md",
         link: "text-primary underline-offset-4 hover:underline",
-        subtle: "text-foreground hover:text-primary hover:bg-accent/20 dark:hover:bg-accent/10 transition-all duration-300",
+        subtle: "text-foreground hover:text-primary hover:bg-accent/20 dark:hover:bg-accent/10",
       },
       size: {
         default: "h-10 px-5 py-2 has-[>svg]:px-4",

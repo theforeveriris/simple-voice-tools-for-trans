@@ -105,13 +105,13 @@
     --input: 0 5% 90%;
     --ring: 240 4% 16%;
     --radius: 1rem;
-    /* 动效 token（与 src/lib/motion.ts 对齐） */
+    /* 动效 token（与 src/lib/motion.ts 对齐；纯 CSS 过渡一律从这里取值） */
     --motion-fast: 120ms;
     --motion-base: 180ms;
     --motion-page: 240ms;
     --motion-emphasis: 320ms;
     --motion-ease-enter: cubic-bezier(0.2, 0, 0, 1);
-    --motion-ease-exit: ease-in;
+    --motion-ease-exit: cubic-bezier(0.3, 0, 1, 1);
   }
 
   * {
