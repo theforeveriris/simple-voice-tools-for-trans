@@ -114,6 +114,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
   const [decoyHtml, setDecoyHtml] = useState(security.decoyLook?.code.html ?? '');
   const [decoyCss, setDecoyCss] = useState(security.decoyLook?.code.css ?? '');
   const [decoyJs, setDecoyJs] = useState(security.decoyLook?.code.js ?? '');
+  const [decoyHideLock, setDecoyHideLock] = useState(security.decoyLook?.hideLock ?? false);
   // 预览不随输入实时运行（用户代码里的死循环会卡住页面），点按钮才刷新
   const [previewDoc, setPreviewDoc] = useState('');
 
@@ -136,6 +137,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
     subtitle?: string;
     items?: string;
     code?: { html: string; css: string; js: string };
+    hideLock?: boolean;
   }) => {
     void setDecoyAppearance({
       template: next?.template ?? decoyTemplate,
@@ -143,6 +145,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       subtitle: next?.subtitle ?? decoySubtitle,
       items: (next?.items ?? decoyItems).split('\n'),
       code: next?.code ?? { html: decoyHtml, css: decoyCss, js: decoyJs },
+      hideLock: next?.hideLock ?? decoyHideLock,
     }).catch(() => toast.error(t('security.changeFailed')));
   };
 
@@ -154,6 +157,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
     setDecoyHtml('');
     setDecoyCss('');
     setDecoyJs('');
+    setDecoyHideLock(false);
     setPreviewDoc('');
     void setDecoyAppearance({
       template: 'voice',
@@ -161,6 +165,7 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
       subtitle: '',
       items: [],
       code: { html: '', css: '', js: '' },
+      hideLock: false,
     }).catch(() => toast.error(t('security.changeFailed')));
   };
 
@@ -337,6 +342,17 @@ export function SecurityPage({ onBack }: { onBack: () => void }) {
                 </button>
               ))}
             </div>
+          </SettingRow>
+
+          <SettingRow label={t('security.decoyHideLock')} desc={t('security.decoyHideLockDesc')}>
+            <Switch
+              aria-label={t('security.decoyHideLock')}
+              checked={decoyHideLock}
+              onCheckedChange={(value) => {
+                setDecoyHideLock(value);
+                persistDecoy({ hideLock: value });
+              }}
+            />
           </SettingRow>
 
           {decoyTemplate === 'custom' ? (

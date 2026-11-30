@@ -1878,6 +1878,8 @@ export const zhCN = {
   "security.decoySubtitleLabel": "副标题",
   "security.decoyItemsLabel": "示例条目（每行一条，最多 8 条）",
   "security.decoyReset": "恢复模板默认",
+  "security.decoyHideLock": "隐藏锁定按钮",
+  "security.decoyHideLockDesc": "隐藏右上角按钮，改为长按标题（自定义代码为长按右上角）1.2 秒锁定。更不起眼，但需要记住手势。",
   "security.duressPin": "第二 PIN",
   "security.duressStatusOn": "已设置：输入它只会打开一个空的演示资料库",
   "security.duressStatusOff": "未设置。设置后，在锁屏输入它不会显示真实记录",

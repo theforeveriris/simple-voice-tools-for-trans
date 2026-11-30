@@ -60,7 +60,14 @@ describe('normalizeDecoyLook', () => {
       subtitle: '本月',
       items: ['咖啡'],
       code: { html: '', css: '', js: '' },
+      hideLock: false,
     });
+  });
+
+  it('hideLock 仅在显式 true 时开启', () => {
+    expect(normalizeDecoyLook({ template: 'notes' })?.hideLock).toBe(false);
+    expect(normalizeDecoyLook({ template: 'notes', hideLock: 'yes' })?.hideLock).toBe(false);
+    expect(normalizeDecoyLook({ template: 'notes', hideLock: true })?.hideLock).toBe(true);
   });
 
   it('自定义代码按上限截断且不 trim', () => {

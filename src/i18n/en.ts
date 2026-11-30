@@ -1869,6 +1869,8 @@ export const en = {
   "security.decoySubtitleLabel": "Subtitle",
   "security.decoyItemsLabel": "Sample entries (one per line, up to 8)",
   "security.decoyReset": "Reset to template defaults",
+  "security.decoyHideLock": "Hide lock button",
+  "security.decoyHideLockDesc": "Hide the top-right button and lock by holding the title (top-right corner for custom code) for 1.2 s. Less conspicuous, but you need to remember the gesture.",
   "security.duressPin": "Second PIN",
   "security.duressStatusOn": "Set: entering it opens an empty demo library",
   "security.duressStatusOff": "Not set. When configured, entering it at the lock screen never shows your real records",

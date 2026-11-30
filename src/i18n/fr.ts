@@ -1878,6 +1878,8 @@ export const fr = {
   "security.decoySubtitleLabel": "Sous-titre",
   "security.decoyItemsLabel": "Exemples d'entrées (une par ligne, 8 max)",
   "security.decoyReset": "Rétablir le modèle par défaut",
+  "security.decoyHideLock": "Masquer le bouton de verrouillage",
+  "security.decoyHideLockDesc": "Cache le bouton en haut à droite et verrouille en maintenant le titre (coin supérieur droit pour le code personnalisé) pendant 1,2 s. Plus discret, mais il faut retenir le geste.",
   "security.duressPin": "Second PIN",
   "security.duressStatusOn": "Configuré : il ouvre une bibliothèque de démonstration vide",
   "security.duressStatusOff": "Non configuré. Une fois défini, le saisir sur l\\'écran de verrouillage n\\'affiche jamais vos vrais enregistrements",

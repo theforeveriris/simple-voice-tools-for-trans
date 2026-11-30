@@ -1869,6 +1869,8 @@ export const zhTW = {
   "security.decoySubtitleLabel": "副標題",
   "security.decoyItemsLabel": "示例條目（每行一條，最多 8 條）",
   "security.decoyReset": "恢復模板預設",
+  "security.decoyHideLock": "隱藏鎖定按鈕",
+  "security.decoyHideLockDesc": "隱藏右上角按鈕，改為長按標題（自訂程式碼為長按右上角）1.2 秒鎖定。較不起眼，但需要記住手勢。",
   "security.duressPin": "第二 PIN",
   "security.duressStatusOn": "已設定：輸入它只會開啟空的示範資料庫",
   "security.duressStatusOff": "未設定。設定後，在鎖定畫面輸入它不會顯示真實記錄",

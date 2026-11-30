@@ -73,6 +73,8 @@ export interface DecoyAppearance {
   items: string[];
   /** 自定义模板的代码（template === 'custom' 时使用） */
   code: DecoyCode;
+  /** 隐藏右上角锁定按钮（改为长按标题 / 右上角 1.2 秒锁定） */
+  hideLock: boolean;
 }
 
 export interface SecurityConfig {

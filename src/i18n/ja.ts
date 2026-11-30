@@ -1870,6 +1870,8 @@ export const ja = {
   "security.decoySubtitleLabel": "サブタイトル",
   "security.decoyItemsLabel": "サンプル項目（1 行に 1 件、最大 8 件）",
   "security.decoyReset": "テンプレートの既定値に戻す",
+  "security.decoyHideLock": "ロックボタンを隠す",
+  "security.decoyHideLockDesc": "右上のボタンを隠し、タイトル（カスタムコードでは右上）を 1.2 秒長押しでロックします。目立たない代わりにジェスチャーを覚える必要があります。",
   "security.duressPin": "第2 PIN",
   "security.duressStatusOn": "設定済み：入力すると空のデモライブラリが開きます",
   "security.duressStatusOff": "未設定。設定すると、ロック画面で入力しても実際の記録は表示されません",

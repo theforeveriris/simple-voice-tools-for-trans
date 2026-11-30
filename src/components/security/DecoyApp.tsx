@@ -10,7 +10,8 @@
  * 模板：语音练习 / 备忘录 / 待办 / 记账——所有行文与数字都是本地演示数据。
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Check, LockKeyhole, Mic, Square } from 'lucide-react';
 import { t } from '@/i18n';
 import { useI18n } from '@/i18n/hook';
@@ -36,6 +37,40 @@ function formatClock(total: number): string {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * 长按 1.2 秒触发（隐藏锁定按钮时的退出方式）。
+ * 位移超过 12px 视为滑动/滚动，取消触发。
+ */
+function useLongPress(onTrigger: () => void, ms = 1200) {
+  const timer = useRef<number | null>(null);
+  const origin = useRef({ x: 0, y: 0 });
+  const clear = () => {
+    if (timer.current != null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  };
+  useEffect(() => clear, []);
+  return {
+    onPointerDown: (e: ReactPointerEvent) => {
+      origin.current = { x: e.clientX, y: e.clientY };
+      clear();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        onTrigger();
+      }, ms);
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (timer.current == null) return;
+      if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 12) clear();
+    },
+    onPointerUp: clear,
+    onPointerLeave: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e: ReactMouseEvent) => e.preventDefault(),
+  };
 }
 
 /* ------------------------------ 语音练习模板 ------------------------------ */
@@ -273,9 +308,12 @@ export function DecoyApp() {
     void lockNowSafely();
   };
 
+  // 隐藏按钮时的退出方式：长按标题（自定义代码：长按右上角）
+  const longPress = useLongPress(lock);
+
   if (customReady) {
     // 自定义代码：独立沙箱 iframe（无 same-origin，拿不到应用存储与 DOM），
-    // CSP 断网；逃生锁按钮由应用本体渲染在 iframe 之上，不可被用户代码移除。
+    // CSP 断网；逃生锁由应用本体渲染，不可被用户代码移除。
     return (
       <div className="fixed inset-0 bg-surface">
         <iframe
@@ -285,13 +323,23 @@ export function DecoyApp() {
           srcDoc={buildDecoyDocument(look.code)}
           className="absolute inset-0 h-full w-full border-0 bg-surface"
         />
-        <button
-          onClick={lock}
-          aria-label={t('decoy.lock')}
-          className="fixed right-4 top-[max(env(safe-area-inset-top),1rem)] z-10 grid size-10 place-items-center rounded-full bg-card/95 text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.14)] backdrop-blur transition-transform active:scale-90"
-        >
-          <LockKeyhole size={17} />
-        </button>
+        {look.hideLock ? (
+          <div
+            {...longPress}
+            role="button"
+            tabIndex={-1}
+            aria-label={t('decoy.lock')}
+            className="fixed right-0 top-0 z-10 size-16 select-none"
+          />
+        ) : (
+          <button
+            onClick={lock}
+            aria-label={t('decoy.lock')}
+            className="fixed right-4 top-[max(env(safe-area-inset-top),1rem)] z-10 grid size-10 place-items-center rounded-full bg-card/95 text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.14)] backdrop-blur transition-transform active:scale-90"
+          >
+            <LockKeyhole size={17} />
+          </button>
+        )}
       </div>
     );
   }
@@ -300,17 +348,19 @@ export function DecoyApp() {
     <div className="min-h-dvh bg-surface text-ink">
       <div className="mx-auto flex w-full max-w-lg flex-col gap-5 px-5 pt-8 pb-10">
         <header className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className={cn('min-w-0', look.hideLock && 'select-none')} {...(look.hideLock ? longPress : {})}>
             <p className="truncate text-base font-semibold">{title}</p>
             <p className="truncate text-[11px] text-ink-2">{subtitle}</p>
           </div>
-          <button
-            onClick={lock}
-            aria-label={t('decoy.lock')}
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-card text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.05)] transition-transform active:scale-90"
-          >
-            <LockKeyhole size={17} />
-          </button>
+          {!look.hideLock && (
+            <button
+              onClick={lock}
+              aria-label={t('decoy.lock')}
+              className="grid size-10 shrink-0 place-items-center rounded-full bg-card text-ink-2 shadow-[0_2px_14px_rgba(28,25,45,0.05)] transition-transform active:scale-90"
+            >
+              <LockKeyhole size={17} />
+            </button>
+          )}
         </header>
 
         {template === 'voice' && (

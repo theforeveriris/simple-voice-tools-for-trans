@@ -15,6 +15,7 @@ export const DEFAULT_DECOY_LOOK: DecoyAppearance = {
   subtitle: '',
   items: [],
   code: { html: '', css: '', js: '' },
+  hideLock: false,
 };
 
 export const DECOY_TEMPLATE_OPTIONS: DecoyTemplate[] = ['voice', 'notes', 'tasks', 'ledger', 'custom'];
@@ -70,7 +71,7 @@ export function normalizeDecoyLook(value: unknown): DecoyAppearance | null {
     css: typeof codeRaw.css === 'string' ? codeRaw.css.slice(0, MAX_DECOY_CODE.css) : '',
     js: typeof codeRaw.js === 'string' ? codeRaw.js.slice(0, MAX_DECOY_CODE.js) : '',
   };
-  return { template, title, subtitle, items, code };
+  return { template, title, subtitle, items, code, hideLock: value.hideLock === true };
 }
 
 /**

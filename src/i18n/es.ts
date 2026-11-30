@@ -1878,6 +1878,8 @@ export const es = {
   "security.decoySubtitleLabel": "Subtítulo",
   "security.decoyItemsLabel": "Entradas de ejemplo (una por línea, máx. 8)",
   "security.decoyReset": "Restablecer plantilla",
+  "security.decoyHideLock": "Ocultar botón de bloqueo",
+  "security.decoyHideLockDesc": "Oculta el botón de la esquina y bloquea manteniendo pulsado el título (esquina superior derecha con código personalizado) 1,2 s. Más discreto, pero hay que recordar el gesto.",
   "security.duressPin": "Segundo PIN",
   "security.duressStatusOn": "Configurado: al introducirlo se abre una biblioteca de demostración vacía",
   "security.duressStatusOff": "Sin configurar. Si lo configuras, introducirlo en la pantalla de bloqueo nunca muestra tus registros reales",

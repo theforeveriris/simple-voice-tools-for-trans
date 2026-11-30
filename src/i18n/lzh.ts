@@ -1870,6 +1870,8 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   "security.decoySubtitleLabel": "副題",
   "security.decoyItemsLabel": "示例之條（每行一條，至多八條）",
   "security.decoyReset": "復模板之舊",
+  "security.decoyHideLock": "隱鎖鈕",
+  "security.decoyHideLockDesc": "隱右上之鈕，改以長按題（自定之碼則長按右上）一·二秒而鎖。愈不顯，然須記其勢。",
   "security.duressPin": "第二 PIN",
   "security.duressStatusOn": "已設：入之唯開空演示之庫",
   "security.duressStatusOff": "未設。設之，則於鎖屏入之，終不示真錄",
