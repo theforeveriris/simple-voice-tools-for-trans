@@ -186,6 +186,14 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
   const [pDisplay, setPDisplay] = useState(0);
   const rafRef = useRef(0);
   const lastTsRef = useRef<number | null>(null);
+  // 画布拖拽的手势状态：触屏需先判定横向意图，避免纵向滚动误改时间轴
+  const pointerScrubRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    scrubbing: boolean;
+    touch: boolean;
+  } | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   /** 录制完成兜底轮询：只在自身回调里 clearInterval 会随卸载永久空转 */
@@ -367,17 +375,54 @@ export function TimeMachine({ a, b }: { a: AnalysisRecord; b: AnalysisRecord }) 
         style={{ touchAction: 'pan-y' }}
         aria-label={t('timelapse.title')}
         onPointerDown={(e) => {
-          // 拖动时间：按住画面任意横向位置连续插值 A→B（渲染管线与播放共用），
-          // 纵向仍可滚动页面（touchAction: pan-y）。键盘等价操作是下方进度条。
+          // 录制中禁用拖拽：scrub 会暂停播放，而录制结束依赖播放到 100%，
+          // 一旦暂停就永远停在未完成状态（键盘 / 进度条仍可用但同样会停，故统一拦）。
+          if (recorderRef.current) return;
+          const touch = e.pointerType === 'touch';
+          pointerScrubRef.current = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            scrubbing: !touch,
+            touch,
+          };
           e.currentTarget.setPointerCapture(e.pointerId);
-          scrubToPointer(e.clientX);
-          setPlaying(false);
+          // 鼠标 / 笔：按下即拖动时间；触屏先等水平意图，避免纵向滚动误改时间轴
+          if (!touch) {
+            scrubToPointer(e.clientX);
+            setPlaying(false);
+          }
         }}
         onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubToPointer(e.clientX);
+          const state = pointerScrubRef.current;
+          if (!state || state.id !== e.pointerId) return;
+          if (!state.scrubbing) {
+            const dx = e.clientX - state.startX;
+            const dy = e.clientY - state.startY;
+            // 明确的横向拖动才开始 scrub；纵向（或斜向偏纵）交给浏览器滚动
+            if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+            state.scrubbing = true;
+            setPlaying(false);
+          }
+          scrubToPointer(e.clientX);
         }}
-        onPointerUp={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
-        onPointerCancel={(e) => e.currentTarget.releasePointerCapture(e.pointerId)}
+        onPointerUp={(e) => {
+          const state = pointerScrubRef.current;
+          if (state && state.id === e.pointerId) {
+            // 触屏「点一下」也算定位：没有拖动过就在抬手时定位一次
+            if (state.touch && !state.scrubbing) {
+              scrubToPointer(e.clientX);
+              setPlaying(false);
+            }
+            pointerScrubRef.current = null;
+          }
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
+        onPointerCancel={(e) => {
+          // 浏览器接管纵向滚动时会发 cancel：不改时间轴、不暂停播放
+          if (pointerScrubRef.current?.id === e.pointerId) pointerScrubRef.current = null;
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
       />
 
       {/* 播放器：播放/暂停 + 进度条 + 速度 + 录制 */}
