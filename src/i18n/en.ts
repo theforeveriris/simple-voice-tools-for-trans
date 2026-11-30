@@ -148,6 +148,7 @@ export const en = {
   'analysis.expressionSampleShort': 'Short sample ({n} s) — use a ≥10 s reading for a steadier estimate',
   'analysis.expressionModeNote': 'Sustained / glide samples only reflect that vocal task; use a reading record to judge everyday speech.',
   'analysis.expressionTip': 'A VFP-style reference score: 55% pitch (median F0) + 45% resonance (formants compared against male/female reference clouds after vowel normalization). 50 ≈ neutral, higher is closer to a feminine reference. Not the inaSpeechSegmenter CNN output, and not a diagnosis.',
+  'analysis.expressionTipFtm': 'VFP-style reference score: 55% pitch (median F0) + 45% resonance (formants normalized per reference vowel and compared with male/female reference clouds). 50 ≈ neutral; scored for your masculinizing training goal (inverted), so higher means closer to the male reference. Not the inaSpeechSegmenter CNN and not a diagnosis.',
   'analysis.expressionNote': 'A pitch + resonance reference estimate, not a diagnosis. For adolescent voice change, children, or low-pitched female voices, trust your own trend.',
   'analysis.expressionNormalizedDetail': 'vowel-normalized · {n} frames',
   'analysis.expressionVowelBreakdown': 'Nearest reference vowels (estimate)',

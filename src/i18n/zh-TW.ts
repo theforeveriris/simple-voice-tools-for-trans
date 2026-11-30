@@ -148,6 +148,7 @@ export const zhTW = {
   'analysis.expressionSampleShort': '樣本偏短（{n} 秒），建議用 ≥10 秒朗讀複核',
   'analysis.expressionModeNote': '長音 / 滑音樣本只代表該段發聲；判斷日常說話請用朗讀記錄。',
   'analysis.expressionTip': 'VFP 風格的參考分：55% 音高（中位 F0）+ 45% 共鳴（共振峰按參考元音歸一後，與男女參考雲比較）。50 ≈ 中性，越高越接近女性化參考。不是 inaSpeechSegmenter 的 CNN 輸出，也不構成診斷。',
+  'analysis.expressionTipFtm': 'VFP 風格的參考分：55% 音高（中位 F0）+ 45% 共鳴（共振峰按參考元音歸一後，與男女參考雲比較）。50 ≈ 中性；已按男性化訓練方向翻轉計分，越高越接近男性化參考。不是 inaSpeechSegmenter 的 CNN 輸出，也不構成診斷。',
   'analysis.expressionNote': '基於音高與共鳴的參考估計，非診斷；變聲期、童聲、低音女聲請以自身趨勢為準。',
   'analysis.expressionNormalizedDetail': '元音歸一 · {n} 幀',
   'analysis.expressionVowelBreakdown': '最近參考元音分布（估計）',

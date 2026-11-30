@@ -149,6 +149,7 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'analysis.expressionSampleShort': '樣本稍短（{n} 秒），宜以十秒以上之誦讀複核',
   'analysis.expressionModeNote': '長音、滑音之樣本，僅況此段發聲；欲斷日常言語，宜用誦讀之記。',
   'analysis.expressionTip': 'VFP 式之參分：55% 音高（中位 F0）+ 45% 共鳴（共振峰依參母音正之後，與男女之參雲相較）。50 ≈ 中性，數愈高愈近女化之參。非 inaSpeechSegmenter 之 CNN 所出，亦非診斷。',
+  'analysis.expressionTipFtm': 'VFP 風格之參考分：五五音高（中位 F0）＋四五共鳴（共振峰依參考元音歸一，與男女參考雲相較）。五十約為中性；已依男性化訓練方向翻轉計分，愈高愈近男性參考。非 inaSpeechSegmenter 之 CNN 輸出，亦非診斷。',
   'analysis.expressionNote': '據音高與共鳴而估，非診斷；變聲、童聲、低音女聲，宜以自身趨勢為準。',
   'analysis.expressionNormalizedDetail': '母音正之 · {n} 幀',
   'analysis.expressionVowelBreakdown': '近參母音之佈（估）',

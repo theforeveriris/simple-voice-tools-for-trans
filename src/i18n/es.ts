@@ -148,6 +148,7 @@ export const es = {
   'analysis.expressionSampleShort': 'Muestra corta ({n} s): usa una lectura de ≥10 s para una estimación más estable',
   'analysis.expressionModeNote': 'Las muestras de vocal sostenida o glissando solo reflejan esa tarea; usa una grabación de lectura para valorar el habla cotidiana.',
   'analysis.expressionTip': 'Puntuación de referencia al estilo VFP: 55 % altura (F0 mediana) + 45 % resonancia (formantes comparados con las nubes de referencia tras normalizar por vocal). 50 ≈ neutro. No es la salida del CNN de inaSpeechSegmenter ni un diagnóstico.',
+  'analysis.expressionTipFtm': 'Puntuación de referencia estilo VFP: 55 % tono (F0 mediana) + 45 % resonancia (formantes normalizados por vocal de referencia y comparados con las nubes masculina/femenina). 50 ≈ neutro; puntuado según tu objetivo de masculinización (invertido): más alto = más cerca de la referencia masculina. No es la salida de la CNN de inaSpeechSegmenter ni un diagnóstico.',
   'analysis.expressionNote': 'Estimación de referencia basada en tono y resonancia, no un diagnóstico. En cambio de voz, infancia o voces femeninas graves, guíate por tu propia tendencia.',
   'analysis.expressionNormalizedDetail': 'normalizado por vocal · {n} fotogramas',
   'analysis.expressionVowelBreakdown': 'Distribución de vocales de referencia más cercanas (estimación)',

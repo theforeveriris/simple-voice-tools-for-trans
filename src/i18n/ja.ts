@@ -149,6 +149,7 @@ export const ja = {
   'analysis.expressionSampleShort': 'サンプルが短め（{n} 秒）— 10 秒以上の朗読で再確認してください',
   'analysis.expressionModeNote': 'ロングトーン / グライドのサンプルはその発声のみを反映します。日常会話の判断には朗読記録を使ってください。',
   'analysis.expressionTip': 'VFP 形式の参考スコア：ピッチ 55%（中央 F0）+ 共鳴 45%（共振峰を参照母音で正規化し、男女の基準雲と比較）。50 ≈ 中性、数値が高いほど女性化基準に近くなります。inaSpeechSegmenter の CNN 出力ではなく、診断でもありません。',
+  'analysis.expressionTipFtm': 'VFP 風の参考スコア：55% ピッチ（中央値 F0）＋45% 共鳴（ホルマントを参考母音で正規化し男女参考と比較）。50 ≒ 中性。男性化トレーニング目標に合わせて反転採点しているため、高いほど男性リファレンスに近づきます。inaSpeechSegmenter の CNN 出力ではなく、診断でもありません。',
   'analysis.expressionNote': 'ピッチと共鳴に基づく参考推定であり、診断ではありません。変声期・児童・低音の女性声は自身の推移を優先してください。',
   'analysis.expressionNormalizedDetail': '母音正規化 · {n} フレーム',
   'analysis.expressionVowelBreakdown': '最近傍の参照母音（推定）',

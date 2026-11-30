@@ -148,6 +148,7 @@ export const fr = {
   'analysis.expressionSampleShort': 'Échantillon court ({n} s) — utilisez une lecture de ≥10 s pour une estimation plus stable',
   'analysis.expressionModeNote': 'Les échantillons de tenue ou de glissando ne reflètent que cet exercice ; utilisez un enregistrement de lecture pour juger la parole quotidienne.',
   'analysis.expressionTip': 'Un score de référence inspiré de la VFP : 55 % hauteur (F0 médiane) + 45 % résonance (formants comparés aux nuages de référence masculins/féminins après normalisation par voyelle). 50 ≈ neutre. Ce n’est pas la sortie du CNN d’inaSpeechSegmenter, ni un diagnostic.',
+  'analysis.expressionTipFtm': 'Score de référence de type VFP : 55 % hauteur (F0 médiane) + 45 % résonance (formants normalisés par voyelle de référence et comparés aux nuages masculin/féminin). 50 ≈ neutre ; noté selon votre objectif de virilisation (inversé) : plus haut = plus proche de la référence masculine. Pas la sortie du CNN d\'inaSpeechSegmenter, ni un diagnostic.',
   'analysis.expressionNote': 'Estimation de référence fondée sur la hauteur et la résonance, pas un diagnostic. En mue, chez l’enfant ou pour une voix féminine grave, fiez-vous à votre propre tendance.',
   'analysis.expressionNormalizedDetail': 'normalisé par voyelle · {n} trames',
   'analysis.expressionVowelBreakdown': 'Distribution des voyelles de référence les plus proches (estimation)',

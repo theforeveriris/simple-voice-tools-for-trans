@@ -149,6 +149,7 @@ export const zhCN = {
   'analysis.expressionSampleShort': '样本偏短（{n} 秒），建议用 ≥10 秒朗读复核',
   'analysis.expressionModeNote': '长音 / 滑音样本只代表该段发声；判断日常说话请用朗读记录。',
   'analysis.expressionTip': 'VFP 风格的参考分：55% 音高（中位 F0）+ 45% 共鸣（共振峰按参考元音归一后，与男女参考云比较）。50 ≈ 中性，越高越接近女性化参考。不是 inaSpeechSegmenter 的 CNN 输出，也不构成诊断。',
+  'analysis.expressionTipFtm': 'VFP 风格的参考分：55% 音高（中位 F0）+ 45% 共鸣（共振峰按参考元音归一后，与男女参考云比较）。50 ≈ 中性；已按男性化训练方向翻转计分，越高越接近男性化参考。不是 inaSpeechSegmenter 的 CNN 输出，也不构成诊断。',
   'analysis.expressionNote': '基于音高与共鸣的参考估计，非诊断；变声期、童声、低音女声请以自身趋势为准。',
   'analysis.expressionNormalizedDetail': '元音归一 · {n} 帧',
   'analysis.expressionVowelBreakdown': '最近参考元音分布（估计）',
