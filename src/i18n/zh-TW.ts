@@ -620,6 +620,8 @@ export const zhTW = {
   'settings.llmCapGenuiDesc': '關掉後該檔案只輸出文字與原生圖表，不產生互動元件',
   'settings.llmCapTools': '工具呼叫',
   'settings.llmCapToolsDesc': '關掉後該檔案不呼叫本機工具，只用已注入的脈絡回答',
+  'settings.assistantComponents': '允許 AI 產生互動元件',
+  'settings.assistantComponentsDesc': '關掉後 AI 只輸出文字與原生圖表，不產生可互動元件（沙箱腳本也不會執行）',
   'settings.llmUsageFeatureAssistant': 'AI 助手',
   'assistant.title': 'AI 助手',
   'assistant.entry': 'AI 助手',

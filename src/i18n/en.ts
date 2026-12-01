@@ -620,6 +620,8 @@ export const en = {
   'settings.llmCapGenuiDesc': 'Off: this profile answers with text and native charts only, without interactive components',
   'settings.llmCapTools': 'Tool calling',
   'settings.llmCapToolsDesc': 'Off: this profile does not call local tools and answers from the injected context only',
+  'settings.assistantComponents': 'Allow AI-generated interactive components',
+  'settings.assistantComponentsDesc': 'Off: the AI answers with text and native charts only, without interactive components (and their sandbox scripts never run)',
   'settings.llmUsageFeatureAssistant': 'AI assistant',
   'assistant.title': 'AI Assistant',
   'assistant.entry': 'AI Assistant',

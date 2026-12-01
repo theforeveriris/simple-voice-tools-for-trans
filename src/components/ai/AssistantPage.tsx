@@ -447,11 +447,14 @@ const MessageBody = memo(function MessageBody({
   text,
   final = true,
   onGenUiAction,
+  components = true,
 }: {
   text: string;
   final?: boolean;
   /** genui 组件提议的动作（宿主校验后转成待确认操作） */
   onGenUiAction?: (intent: GenUiActionIntent) => void;
+  /** 是否允许渲染交互组件（关掉时组件降级为正文） */
+  components?: boolean;
 }) {
   const parts = useMemo(
     () => renderAssistantMessage(text, { final, brokenNotice: t('assistant.genuiTruncated') }),
@@ -492,6 +495,14 @@ const MessageBody = memo(function MessageBody({
           );
         }
         if (p.type === 'genui') {
+          // 用户关掉交互组件时：组件降级为纯文本，不渲染 iframe
+          if (!components) {
+            return (
+              <span key={i} className="block">
+                {renderMarkdown(`\`\`\`genui\n${p.content}\n\`\`\``)}
+              </span>
+            );
+          }
           return (
             <GenUiBlock
               key={i}
@@ -502,6 +513,13 @@ const MessageBody = memo(function MessageBody({
           );
         }
         if (p.type === 'widget') {
+          if (!components) {
+            return (
+              <span key={i} className="block">
+                {renderMarkdown(p.widget.description ?? '')}
+              </span>
+            );
+          }
           return <WidgetBlock key={i} widget={p.widget} />;
         }
         if (p.type === 'genui-pending') {
@@ -581,6 +599,7 @@ const Bubble = memo(function Bubble({
   onResolveChoiceSet,
   onOpenChat,
   onGenUiAction,
+  componentsEnabled = true,
   allowMemory = true,
   anchorIndex,
 }: {
@@ -608,6 +627,8 @@ const Bubble = memo(function Bubble({
   onOpenChat: (chatId: string, messageIndex: number) => void;
   /** genui 组件提议的动作：转成待确认操作 */
   onGenUiAction?: (idx: number, intent: GenUiActionIntent) => void;
+  /** 是否允许渲染交互组件（关掉时组件降级为正文） */
+  componentsEnabled?: boolean;
 }) {
   useI18n();
   const mine = m.role === 'user';
@@ -641,6 +662,7 @@ const Bubble = memo(function Bubble({
               text={m.content}
               final={!streaming}
               onGenUiAction={onGenUiAction ? (intent) => onGenUiAction(idx, intent) : undefined}
+              components={componentsEnabled}
             />
           : (streaming ? (liveThink ? '' : '…') : ''))}
       {!mine && !streaming && m.context?.pendingChoice && (
@@ -1259,8 +1281,10 @@ export function AssistantPage() {
       pendingChoice?: PendingChoice;
       pendingChoiceSet?: PendingChoiceSet;
     } = { supported: false, contextText: '', traces: [], recordIds: [], docs: [] };
-    // 模型档案标记为不支持工具时跳过工具循环：只用预注入的上下文回答
+      // 模型档案标记为不支持交互组件时跳过工具循环：只用预注入的上下文回答
     const toolsCapable = cfg.capabilities?.tools !== false;
+    // 用户关掉「允许 AI 生成交互组件」时，同样降级为只输出文字与原生图表
+    const componentsEnabled = settings.assistantComponents !== false;
     if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText) && toolsCapable) {
       setToolNote(t('assistant.toolSearching'));
       const runPlanner = (plannerCfg: LlmConfig) => runAssistantTools({
@@ -1372,7 +1396,9 @@ export function AssistantPage() {
       [baseExtra, summaryPromptBlock(summary)].filter(Boolean).join('\n\n'),
       memoryHit.text,
       // 模型档案标记为不支持交互组件时，用精简版视觉规范（只留原生图表）
-      cfg.capabilities?.genui === false ? ASSISTANT_VISUAL_GUIDE_PLAIN : ASSISTANT_VISUAL_GUIDE,
+      cfg.capabilities?.genui === false || !componentsEnabled
+        ? ASSISTANT_VISUAL_GUIDE_PLAIN
+        : ASSISTANT_VISUAL_GUIDE,
     );
     let sys = buildSys(summaryText);
     let turns = summaryThrough >= 0 ? history.slice(summaryThrough + 1) : history;
@@ -2768,6 +2794,7 @@ export function AssistantPage() {
                 onResolveChoiceSet={resolveChoiceSet}
                 onOpenChat={openChatAt}
                 onGenUiAction={onGenUiActionIntent}
+                componentsEnabled={settings.assistantComponents !== false}
                 allowMemory={conv?.privacy !== 'private'}
                 anchorIndex={i}
               />

@@ -621,6 +621,8 @@ export const ja = {
   'settings.llmCapGenuiDesc': 'オフにすると、このプロファイルはテキストとネイティブ図表のみで回答し、コンポーネントを生成しません',
   'settings.llmCapTools': 'ツール呼び出し',
   'settings.llmCapToolsDesc': 'オフにすると、このプロファイルはローカルツールを呼ばず、注入されたコンテキストのみで回答します',
+  'settings.assistantComponents': 'AI のインタラクティブコンポーネントを許可',
+  'settings.assistantComponentsDesc': 'オフの場合、AI は文章とネイティブ図表だけで回答し、インタラクティブコンポーネント（とサンドボックスのスクリプト）は実行されません',
   'settings.llmUsageFeatureAssistant': 'AI アシスタント',
   'assistant.title': 'AI アシスタント',
   'assistant.entry': 'AI アシスタント',

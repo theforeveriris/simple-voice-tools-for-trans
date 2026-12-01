@@ -26,6 +26,7 @@ import { useStore } from '@/store/useStore';
 import { useActiveLlmConfig, useLlmProfiles } from '@/lib/llmProfiles';
 import { useMemories } from '@/lib/memory';
 import { Switch } from '@/components/ui';
+import { InfoTip } from './InfoTip';
 import { testLlmConnection } from '@/lib/llm';
 import { MOTION } from '@/lib/motion';
 
@@ -184,6 +185,13 @@ export function LlmPage({
               checked={settings.assistantWrites !== 'off'}
               onCheckedChange={(v) => update({ assistantWrites: v ? 'confirm' : 'off' })}
               aria-label={t('settings.assistantWrites')}
+            />
+          </SettingRow>
+          <SettingRow label={<InfoTip label={t('settings.assistantComponents')} text={t('settings.assistantComponentsDesc')} />}>
+            <Switch
+              checked={settings.assistantComponents !== false}
+              onCheckedChange={(v) => update({ assistantComponents: v })}
+              aria-label={t('settings.assistantComponents')}
             />
           </SettingRow>
         </SettingsSection>

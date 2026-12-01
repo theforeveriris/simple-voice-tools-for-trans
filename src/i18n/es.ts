@@ -620,6 +620,8 @@ export const es = {
   'settings.llmCapGenuiDesc': 'Desactivado: este perfil responde solo con texto y gráficos nativos, sin componentes interactivos',
   'settings.llmCapTools': 'Llamada a herramientas',
   'settings.llmCapToolsDesc': 'Desactivado: este perfil no llama a herramientas locales y responde solo con el contexto inyectado',
+  'settings.assistantComponents': 'Permitir componentes interactivos de IA',
+  'settings.assistantComponentsDesc': 'Desactivado: la IA responde solo con texto y gráficos nativos, sin componentes interactivos (y sus scripts del sandbox no se ejecutan)',
   'settings.llmUsageFeatureAssistant': 'Asistente AI',
   'assistant.title': 'Asistente AI',
   'assistant.entry': 'Asistente AI',

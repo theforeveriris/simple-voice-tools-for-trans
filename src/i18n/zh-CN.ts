@@ -621,6 +621,8 @@ export const zhCN = {
   'settings.llmCapGenuiDesc': '关掉后该档案只输出文字与原生图表，不生成交互组件',
   'settings.llmCapTools': '工具调用',
   'settings.llmCapToolsDesc': '关掉后该档案不调用本地工具，只用已注入的上下文回答',
+  'settings.assistantComponents': '允许 AI 生成交互组件',
+  'settings.assistantComponentsDesc': '关掉后 AI 只输出文字与原生图表，不生成可交互组件（沙箱脚本也不会运行）',
   'settings.llmUsageFeatureAssistant': 'AI 助手',
   'assistant.title': 'AI 助手',
   'assistant.entry': 'AI 助手',

@@ -621,6 +621,8 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'settings.llmCapGenuiDesc': '閉之，則此檔唯以文與原生之圖答，不生互動之器',
   'settings.llmCapTools': '呼工具',
   'settings.llmCapToolsDesc': '閉之，則此檔不呼本機之工具，唯以已注之境答',
+  'settings.assistantComponents': '許 AI 生互動之器',
+  'settings.assistantComponentsDesc': '閉之，則 AI 唯以文與原生之圖答，不生可互之器（沙箱之腳本亦不行）',
   'settings.llmUsageFeatureAssistant': 'AI 之助',
   'assistant.title': 'AI 之助',
   'assistant.entry': 'AI 之助',
