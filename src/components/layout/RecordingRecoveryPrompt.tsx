@@ -152,13 +152,15 @@ export function RecordingRecoveryPrompt() {
       // 先把新记录 id 写回草稿，再等记录与音频都落库后清理
       await linkRecordingDraftRecord(record.id);
       setDraft(null);
-      window.setTimeout(() => void clearRecordingDraftIfSaved(true), 1500);
       // 应用锁切换会卸载/重挂本组件；清掉扫描缓存，避免恢复后再次弹出
       startupScan = Promise.resolve(null);
       useStore.getState().setCurrentAnalysis(record);
       if (useStore.getState().settings.autoEnterAnalysis) useStore.getState().setTab('analysis');
       void maybeAutoBackup('record');
       toast.success(t('recover.restored'));
+      // 清理放在最后：前面的步骤任何一处抛错，草稿都还在，
+      // 用户可以重试——先清理再抛错就再也恢复不了了。
+      await clearRecordingDraftIfSaved(true);
     } catch (err) {
       // 草稿保留，用户可以重试或手动放弃（释放认领，允许再次尝试）
       await releaseRecordingDraftClaim(meta.id, claim.id);

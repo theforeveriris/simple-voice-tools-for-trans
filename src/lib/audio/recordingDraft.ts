@@ -136,6 +136,9 @@ export async function linkRecordingDraftRecord(recordId: string): Promise<void> 
  */
 const CLAIM_TTL_MS = 10 * 60 * 1000;
 
+/** 跨标签页互斥锁的名字（同一浏览器下的所有标签页共用） */
+const CLAIM_LOCK = 'svt:recording-draft:claim';
+
 export interface DraftClaim {
   /** 认领时间 */
   at: number;
@@ -145,6 +148,18 @@ export interface DraftClaim {
 
 /** 尝试认领草稿；已被认领且未过期时返回 null */
 export async function claimRecordingDraft(draftId: string): Promise<DraftClaim | null> {
+  // 跨标签页互斥：认领是「读 meta → 判断 → 写 meta」三步，
+  // 两个标签页同时做会互相覆盖，两个恢复并行 → 又是重复记录。
+  // Web Locks 保证同一时刻只有一个标签页能进临界区；
+  // 不支持 Web Locks 的环境退化成原来的单标签页行为。
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, () => claimDraftInner(draftId));
+  }
+  return claimDraftInner(draftId);
+}
+
+/** 认领临界区内部：读 meta、判断、写回 */
+async function claimDraftInner(draftId: string): Promise<DraftClaim | null> {
   await queue;
   const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
   if (!meta || meta.id !== draftId) return null;
@@ -166,6 +181,17 @@ export async function releaseRecordingDraftClaim(
   draftId: string,
   claimId?: string,
 ): Promise<void> {
+  // 同样要跨标签页互斥：读 meta → 判断 → 写 meta 三步，
+  // 两个标签页同时释放会互相覆盖，删掉别人刚写下的认领。
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    await navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, () => releaseClaimInner(draftId, claimId));
+    return;
+  }
+  await releaseClaimInner(draftId, claimId);
+}
+
+/** 释放认领的临界区内部 */
+async function releaseClaimInner(draftId: string, claimId?: string): Promise<void> {
   await queue;
   const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
   if (!meta || meta.id !== draftId || !meta.claim) return;
