@@ -305,10 +305,17 @@ export function GenUiBlock({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   // 运行档：live 组件默认未运行（等用户点「运行」）；静态档永远剥掉脚本
-  const [running, setRunning] = useState(false);
+  //
+  // 授权绑定到用户点击「运行」时的 html：同一个实例后来收到新的 html
+  // （或同一位置换成静态档）时，running 自动变回 false——否则旧的授权会
+  // 让新内容未经确认就执行脚本。
+  const [runHtml, setRunHtml] = useState<string | null>(null);
+  const running = live && runHtml === html;
   const [doc, setDoc] = useState(() => buildGenUiDocument(stripGenUiScripts(html)));
-  // 看门狗状态：'pending' 等待首个高度上报，'ok' 已就绪，'failed' 超时/异常
+  // 看门狗状态：'pending' 等待组件就绪，'ok' 已就绪，'failed' 超时/异常
   const [loadState, setLoadState] = useState<'pending' | 'ok' | 'failed'>('pending');
+  // 组件脚本是否已回报就绪：看门狗从这一刻开始计时
+  const [readyReported, setReadyReported] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
@@ -384,6 +391,7 @@ export function GenUiBlock({
       setDoc(buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
       setLoadState('pending');
+      setReadyReported(false);
     });
     return () => cancelAnimationFrame(id);
   }, [html, retryKey, running, visible]);
@@ -405,6 +413,8 @@ export function GenUiBlock({
       if (data?.type === 'svt-genui-ready') {
         // 组件脚本就绪：补推一次当前主题（避免消息早于脚本就绪而丢失）
         pushTheme();
+        setReadyReported(true);
+        setLoadState('ok');
         return;
       }
       if (data?.type === GENUI_ACTION_MESSAGE) {
@@ -427,12 +437,16 @@ export function GenUiBlock({
     return () => window.removeEventListener('message', onMessage);
   }, [onActionIntent, pushTheme]);
 
-  // 看门狗：装载后一直收不到高度上报就判定失败，卸载 iframe
+  // 看门狗：脚本就绪后仍收不到高度上报才判定失败。
+  //
+  // 不能从装载就开始计时：组件里的脚本可能跑很久（重活 / 动画），
+  // 页面被切到后台时 rAF 也会停摆——那不是「组件坏了」，不该误判为失败。
+  // 组件脚本就绪（svt-genui-ready）后才开始计时。
   useEffect(() => {
-    if (loadState !== 'pending') return;
+    if (loadState !== 'pending' || !readyReported) return;
     const timer = window.setTimeout(() => setLoadState('failed'), LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [loadState, retryKey]);
+  }, [loadState, retryKey, readyReported]);
 
   if (html.length > MAX_GENUI_CHARS) {
     return (
@@ -477,7 +491,7 @@ export function GenUiBlock({
           <span className="min-w-0 flex-1">{t('assistant.genuiRunHint')}</span>
           <button
             type="button"
-            onClick={() => setRunning(true)}
+            onClick={() => setRunHtml(html)}
             className="shrink-0 rounded-full bg-accent px-2.5 py-1 font-medium text-on-accent transition-opacity hover:opacity-90"
           >
             {t('assistant.genuiRun')}
