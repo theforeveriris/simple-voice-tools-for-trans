@@ -281,11 +281,32 @@ export function GenUiBlock({
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
+  // 懒挂载：只有进入视口才创建 iframe；离屏后卸载，长对话里不会攒一堆 iframe
+  const holderRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
   // 主题变化：把新的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢）
   const themeKey = useStore((s) => [
     s.settings.theme, s.settings.huePreset, s.settings.hue,
     s.settings.accentHue, s.settings.darkHue, s.settings.prideFlag,
   ].join('|'));
+
+  useEffect(() => {
+    const holder = holderRef.current;
+    if (!holder) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      // 没有观察器：退化为始终挂载（用 rAF 避开 effect 内同步 setState）
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) setVisible(entry.isIntersecting);
+      },
+      { rootMargin: '200px' },
+    );
+    observer.observe(holder);
+    return () => observer.disconnect();
+  }, []);
 
   /** 把当前主题的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢） */
   const pushTheme = useCallback(() => {
@@ -300,18 +321,19 @@ export function GenUiBlock({
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
     const id = requestAnimationFrame(() => {
       setDoc(buildGenUiDocument(running ? html : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
       setLoadState('pending');
     });
     return () => cancelAnimationFrame(id);
-  }, [html, retryKey, running]);
+  }, [html, retryKey, running, visible]);
 
   // 主题同步：postMessage 更新 iframe 的 CSS 变量
   useEffect(() => {
     pushTheme();
-  }, [pushTheme, themeKey, doc]);
+  }, [pushTheme, themeKey, visible, doc]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -377,6 +399,7 @@ export function GenUiBlock({
 
   return (
     <div
+      ref={holderRef}
       className="my-3 overflow-hidden rounded-2xl bg-card p-3 shadow-[0_2px_10px_rgba(28,25,45,0.05)]"
       onClick={(e) => e.stopPropagation()}
     >
@@ -397,19 +420,21 @@ export function GenUiBlock({
           <span className="min-w-0 flex-1 truncate">{t('assistant.genuiRunning')}</span>
         </div>
       )}
-      <iframe
-        key={retryKey}
-        ref={iframeRef}
-        title={t('assistant.genuiTitle')}
-        sandbox="allow-scripts"
-        // 权限策略：显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入。
-        // sandbox 只管同源与导航，管不到设备 API；这条是第二层边界。
-        allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-write 'none'"
-        referrerPolicy="no-referrer"
-        srcDoc={doc}
-        className="w-full border-0 bg-transparent"
-        style={{ height }}
-      />
+      {visible && (
+        <iframe
+          key={retryKey}
+          ref={iframeRef}
+          title={t('assistant.genuiTitle')}
+          sandbox="allow-scripts"
+          // 权限策略：显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入。
+          // sandbox 只管同源与导航，管不到设备 API；这条是第二层边界。
+          allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-write 'none'"
+          referrerPolicy="no-referrer"
+          srcDoc={doc}
+          className="w-full border-0 bg-transparent"
+          style={{ height }}
+        />
+      )}
       {/* 外链确认：组件里的链接不会在 iframe 内直接跳转 */}
       <AlertDialog open={pendingLink != null} onOpenChange={(open) => { if (!open) setPendingLink(null); }}>
         <AlertDialogContent className="rounded-3xl border-0 bg-card sm:max-w-sm">
