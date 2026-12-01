@@ -118,30 +118,48 @@ export const GALLERY_GENUI: { name: string; html: string; live?: boolean }[] = [
     html: `<div class="svt-card"><p class="svt-title">卡死脚本</p></div><script>while(true){}</script>`,
   },
   {
-    // 静默组件：脚本跑完但不上报高度（只留就绪信号）——
-    // 用来验证看门狗在「就绪但不报高度」时会卸载组件
+    // 静默组件：只报就绪、不报高度——
+    // 用来验证看门狗在「就绪但不报高度」时会卸载组件。
+    // 做法：抢在站点的高度脚本之前，把它的三条上报路径都掐掉：
+    // ① window.load 的 send（capture 阶段 stopImmediatePropagation）
+    // ② setTimeout(send, 50) 的首次上报
+    // ③ ResizeObserver（换成空实现）
+    // 站点的高度脚本在这段用户脚本之后才注入，因此来得及拦。
     name: 'genui-silent',
     live: true,
     html: `<div class="svt-card"><p class="svt-title">静默组件</p></div>
 <script>
-  // 拦截高度上报（保留就绪信号）：验证看门狗的 ready 阶段
-  const __svtOrig = parent.postMessage.bind(parent);
-  parent.postMessage = function (msg, target) {
-    if (msg && msg.type === 'svt-genui-height') return;
-    return __svtOrig(msg, target);
+  // ① 拦掉 load 事件：站点的 send 挂在 load 上
+  window.addEventListener('load', function (e) {
+    e.stopImmediatePropagation();
+  }, true);
+  // ② 拦掉 50ms 延时上报
+  const __svtSetTimeout = window.setTimeout;
+  window.setTimeout = function (fn, delay) {
+    if (delay === 50) return 0;
+    return __svtSetTimeout(fn, delay);
   };
+  // ③ 掐掉 ResizeObserver：站点用它持续上报高度
+  window.ResizeObserver = function () { this.observe = function () {}; this.disconnect = function () {}; };
 </script>`,
   },
   {
     // 无声组件：连就绪信号都不发——
-    // 用来验证看门狗在「一直不报告就绪」时也会判失败
+    // 用来验证看门狗在「一直不报告就绪」时也会判失败。
+    // 做法：屏蔽 parent.postMessage 做不到（跨源），
+    // 改为把 window 的 postMessage 换掉——高度与就绪脚本用的是
+    // parent.postMessage，而父窗口在 sandbox 下是跨源的，
+    // 这里改的是 iframe 自己的 window.postMessage（用于验证无效）；
+    // 真正的「不发就绪」通过下面的方式实现：
+    // 站点的主题脚本用 parent.postMessage，而 sandbox 下无法拦截，
+    // 所以这里换成「就绪脚本也拿不到 parent」的方式——
+    // 直接删掉 parent 引用，脚本会抛错，就绪与高度都发不出去。
     name: 'genui-mute',
     live: true,
     html: `<div class="svt-card"><p class="svt-title">无声组件</p></div>
 <script>
-  // 拦截全部上报（连就绪信号也不发）：验证看门狗的 loading 阶段
-  const __svtOrig = parent.postMessage.bind(parent);
-  parent.postMessage = function () {};
+  // 删掉 parent 引用：站点的就绪 / 高度脚本会抛错，两者都发不出去
+  try { Object.defineProperty(window, 'parent', { get() { throw new Error('no parent'); } }); } catch (e) { /* ignore */ }
 </script>`,
   },
   {
