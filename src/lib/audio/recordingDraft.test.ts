@@ -30,29 +30,93 @@ vi.mock('@/lib/storage/idb', () => ({
   idbPutAudio: async (id: string, blob: Blob) => {
     h.audio.set(id, blob);
   },
-  // 事务：内存版直接执行回调（没有真正的回滚语义，
-  // 但足以验证「认领不匹配时放弃」这条路径）
+  /**
+   * 事务：内存版，但**遵守 IndexedDB 的真实规则**：
+   * - 请求的 result 在请求完成前读不到（真实实现会抛 InvalidStateError），
+   *   所以 result 只能通过 await idbRequestValue(...) 拿；
+   * - audio 仓库用 inline keyPath（{ id, blob }），put 不能带外部 key。
+   *
+   * 这两条规则正是之前那版 mock 漏掉的地方——它让「读 request.result」
+   * 这种真机上会抛异常的代码在测试里通过了。
+   */
   idbTransaction: async (
     _stores: string[],
     fn: (tx: unknown) => unknown,
   ) => {
+    // 事务内的写入先记下来，提交时才落到内存里（回滚 = 丢弃）
+    const pending = new Map<string, unknown>();
     const store = {
       objectStore: (name: string) => ({
-        get: (key: string) => ({
-          result: name === 'kv' ? h.kv.get(key) : h.records.find((r) => r.id === key),
-        }),
+        get: (key: string) => {
+          // 真实的 IDBRequest：result 在完成前不可读
+          let result: unknown;
+          let done = false;
+          let resolveDone: (() => void) | null = null;
+          const request = {
+            get result() {
+              if (!done) throw new Error('InvalidStateError: request is not done yet');
+              return result;
+            },
+            onsuccess: null as null | (() => void),
+            onerror: null as null | (() => void),
+            // 完成时机：挂上 onsuccess 之后（真实实现是事件驱动）
+            complete: () => {
+              result = name === 'kv'
+                ? (pending.has(`kv|${key}`) ? pending.get(`kv|${key}`) : h.kv.get(key))
+                : h.records.find((r) => r.id === key);
+              done = true;
+              request.onsuccess?.();
+              resolveDone?.();
+            },
+            waitDone: () => new Promise<void>((resolve) => { resolveDone = resolve; }),
+          };
+          // 请求在下一个微任务完成
+          queueMicrotask(() => request.complete());
+          return request;
+        },
         put: (value: unknown, key?: string) => {
-          if (name === 'kv') h.kv.set(key!, value);
-          else if (name === 'records') {
+          if (name === 'kv') {
+            if (key === undefined) throw new Error('DataError: kv store needs an explicit key');
+            pending.set(`kv|${key}`, value);
+          } else if (name === 'records') {
             const rec = value as { id: string };
-            const idx = h.records.findIndex((r) => r.id === rec.id);
-            if (idx >= 0) h.records[idx] = rec;
-            else h.records.push(rec);
+            if (key !== undefined) throw new Error('DataError: inline keyPath store');
+            pending.set(`records|${rec.id}`, rec);
+          } else if (name === 'audio') {
+            const entry = value as { id: string; blob: Blob };
+            if (key !== undefined) throw new Error('DataError: inline keyPath store');
+            pending.set(`audio|${entry.id}`, entry.blob);
           }
         },
       }),
     };
-    return (await fn(store)) as unknown;
+    const outcome = (await fn(store)) as unknown;
+    if (outcome === false) return false; // 回滚：什么都不写
+    for (const [k, v] of pending) {
+      // 键里带冒号（recording:draft:meta），不能用冒号分隔
+      const sep = k.indexOf('|');
+      const name = k.slice(0, sep);
+      const key = k.slice(sep + 1);
+      if (name === 'kv') h.kv.set(key, v);
+      else if (name === 'records') {
+        const rec = v as { id: string };
+        const idx = h.records.findIndex((r) => r.id === rec.id);
+        if (idx >= 0) h.records[idx] = rec;
+        else h.records.push(rec);
+      } else if (name === 'audio') h.audio.set(key, v as Blob);
+    }
+    return outcome;
+  },
+  /** 等请求完成再取结果（事务里读值必须走它） */
+  idbRequestValue: async <T,>(request: {
+    result: T;
+    onsuccess: null | (() => void);
+    onerror: null | (() => void);
+    waitDone?: () => Promise<void>;
+  }): Promise<T> => {
+    // 挂上回调之前先等请求完成（真实实现里 onsuccess 是事件驱动的）
+    if (request.waitDone) await request.waitDone();
+    return request.result;
   },
   STORE_RECORDS: 'records',
   STORE_AUDIO: 'audio',
@@ -61,6 +125,7 @@ vi.mock('@/lib/storage/idb', () => ({
 
 import {
   clearRecordingDraft,
+  clearRecordingDraftByRecord,
   clearRecordingDraftIfSaved,
   claimRecordingDraft,
   draftRecordExists,
@@ -189,6 +254,23 @@ describe('recordingDraft', () => {
     // 草稿里也没有被写回
     const draft = await loadRecordingDraft();
     expect(draft?.meta.recordId).toBeUndefined();
+  });
+
+  it('没有保存音频时也能清掉草稿（requireAudio 跟着实际存了什么走）', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+    const claim = await claimRecordingDraft(meta.id);
+    // 存记录但不存音频（设置里关掉了「保存音频」）
+    const ok = await saveClaimedDraft(meta.id, claim!.id, 'rec_1', { id: 'rec_1' }, null);
+    expect(ok).toBe(true);
+
+    // requireAudio=true 时找不到音频 → 清不掉（草稿留在盘上，
+    // 下次启动又提示恢复同一份音频）
+    expect(await clearRecordingDraftByRecord(meta.id, 'rec_1', true)).toBe(false);
+    expect(await hasRecordingDraft()).toBe(true);
+    // requireAudio=false（这次本来就没存音频）→ 清得掉
+    expect(await clearRecordingDraftByRecord(meta.id, 'rec_1', false)).toBe(true);
+    expect(await hasRecordingDraft()).toBe(false);
   });
 
   it('写入元数据与音频块后可重组 Blob', async () => {

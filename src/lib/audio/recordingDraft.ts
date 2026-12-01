@@ -7,8 +7,8 @@
  */
 
 import {
-  idbDeleteKV, idbDeleteKVByPrefix, idbGetAudio, idbGetRecord, idbGetKV, idbPutAudio,
-  idbPutKV, idbPutRecord, idbTransaction, STORE_AUDIO, STORE_KV, STORE_RECORDS,
+  idbDeleteKV, idbDeleteKVByPrefix, idbGetAudio, idbGetRecord, idbGetKV, idbPutKV,
+  idbRequestValue, idbTransaction, STORE_AUDIO, STORE_KV, STORE_RECORDS,
 } from '@/lib/storage/idb';
 import type { AnalysisRecord, TestMode } from '@/types';
 
@@ -161,16 +161,29 @@ export async function claimRecordingDraft(draftId: string): Promise<DraftClaim |
   return claimDraftInner(draftId);
 }
 
-/** 认领临界区内部：读 meta、判断、写回 */
+/**
+ * 认领临界区内部：读 meta、判断、写回。
+ *
+ * 用一个 IndexedDB 事务完成「读 → 判断 → 写」：两个标签页同时认领时，
+ * 事务串行执行，后一个会看到前一个写下的认领，不会互相覆盖。
+ */
 async function claimDraftInner(draftId: string): Promise<DraftClaim | null> {
   await queue;
-  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
-  if (!meta || meta.id !== draftId) return null;
-  const claim = meta.claim;
-  if (claim && Date.now() - claim.at < CLAIM_TTL_MS) return null;
-  const next: DraftClaim = { at: Date.now(), id: `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}` };
-  await idbPutKV(META_KEY, { ...meta, claim: next });
-  return next;
+  const next: DraftClaim = {
+    at: Date.now(),
+    id: `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+  };
+  const result = await idbTransaction([STORE_KV], async (tx) => {
+    const meta = await idbRequestValue(
+      tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>,
+    );
+    if (!meta || meta.id !== draftId) return false;
+    const claim = meta.claim;
+    if (claim && Date.now() - claim.at < CLAIM_TTL_MS) return false;
+    tx.objectStore(STORE_KV).put({ ...meta, claim: next }, META_KEY);
+    return true;
+  });
+  return result === true ? next : null;
 }
 
 /**
@@ -193,10 +206,10 @@ export async function ownsDraftClaim(draftId: string, claimId: string): Promise<
 /**
  * 在认领仍然有效的前提下保存记录并写回草稿。
  *
- * 整个「检查认领 → 存记录 → 写回草稿」包在一个临界区里：
- * - 有 Web Locks 时用跨标签页锁：另一次恢复（哪怕认领过期后接管的）
- *   不可能插进中间；
- * - 没有时靠检查 + 写回的原子性：写回草稿前再确认一次认领。
+ * 整个「检查认领 → 存记录与音频 → 写回草稿」是一个**原子**操作：
+ * - 有 Web Locks 时用跨标签页锁（另一次恢复插不进中间），
+ *   并且写操作用 IndexedDB 事务（写回失败不会留下「记录存了、草稿没链上」）；
+ * - 没有 Web Locks 时靠 IndexedDB 事务本身保证原子性。
  *
  * 返回 false 表示认领已经不属于我了——调用方不该再存记录。
  */
@@ -217,10 +230,23 @@ export async function saveClaimedDraft(
   return navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, async () => {
     // 锁内仍然要检查认领：锁只保证互斥，不保证认领还是我的
     if (!(await ownsDraftClaim(draftId, claimId))) return false;
-    await idbPutRecord(record);
-    if (audio) await idbPutAudio(recordId, audio);
-    await linkRecordingDraftRecord(recordId, draftId);
-    return true;
+    // 写入也用事务：写回草稿失败时，记录与音频一起回滚——
+    // 否则会出现「记录存了、草稿却没链上」，下次启动又提示恢复同一份音频。
+    const result = await idbTransaction(
+      [STORE_RECORDS, STORE_AUDIO, STORE_KV],
+      async (tx) => {
+        const current = await idbRequestValue(
+          tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>,
+        );
+        if (!current || current.id !== draftId) return false;
+        if (current.claim?.id !== claimId) return false;
+        tx.objectStore(STORE_RECORDS).put(record);
+        if (audio) tx.objectStore(STORE_AUDIO).put({ id: recordId, blob: audio });
+        tx.objectStore(STORE_KV).put({ ...current, recordId }, META_KEY);
+        return true;
+      },
+    );
+    return result === true;
   });
 }
 
@@ -240,13 +266,17 @@ async function saveClaimedDraftAtomic(
 ): Promise<boolean> {
   const result = await idbTransaction(
     [STORE_RECORDS, STORE_AUDIO, STORE_KV],
-    (tx) => {
-      const meta = tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>;
-      const current = meta.result;
+    async (tx) => {
+      // 读值必须等请求完成：直接读 request.result 会抛 InvalidStateError
+      // （事务随之中止）。
+      const current = await idbRequestValue(
+        tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>,
+      );
       if (!current || current.id !== draftId) return false;
       if (current.claim?.id !== claimId) return false;
       tx.objectStore(STORE_RECORDS).put(record);
-      if (audio) tx.objectStore(STORE_AUDIO).put(audio, recordId);
+      // 音频仓库用 inline keyPath（{ id, blob }），不能给 put 传外部 key
+      if (audio) tx.objectStore(STORE_AUDIO).put({ id: recordId, blob: audio });
       tx.objectStore(STORE_KV).put({ ...current, recordId }, META_KEY);
       return true;
     },
@@ -274,15 +304,25 @@ export async function releaseRecordingDraftClaim(
   await releaseClaimInner(draftId, claimId);
 }
 
-/** 释放认领的临界区内部 */
+/**
+ * 释放认领的临界区内部。
+ *
+ * 同样用事务完成「读 → 判断 → 写」：从旧快照写回会把别人刚写下的
+ * 认领或记录 id 覆盖掉（快照是读的时候的，读之后别人可能已经改过）。
+ */
 async function releaseClaimInner(draftId: string, claimId?: string): Promise<void> {
   await queue;
-  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
-  if (!meta || meta.id !== draftId || !meta.claim) return;
-  if (claimId && meta.claim.id !== claimId) return; // 认领已被别人接管
-  const rest: RecordingDraftMeta = { ...meta };
-  delete rest.claim;
-  await idbPutKV(META_KEY, rest);
+  await idbTransaction([STORE_KV], async (tx) => {
+    const meta = await idbRequestValue(
+      tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>,
+    );
+    if (!meta || meta.id !== draftId || !meta.claim) return false;
+    if (claimId && meta.claim.id !== claimId) return false; // 认领已被别人接管
+    const rest: RecordingDraftMeta = { ...meta };
+    delete rest.claim;
+    tx.objectStore(STORE_KV).put(rest, META_KEY);
+    return true;
+  });
 }
 
 /**

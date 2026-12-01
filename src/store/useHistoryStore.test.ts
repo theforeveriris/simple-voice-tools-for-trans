@@ -80,6 +80,24 @@ describe('addRecord', () => {
     await useHistoryStore.getState().addRecord(rec('a', 2));
     expect(useHistoryStore.getState().totalCount).toBe(1);
   });
+
+  it('恢复流程用 addRecordToMemory：记录已在库里，但计数照样涨', () => {
+    // 恢复流程先在事务里把记录写进 IndexedDB，再更新内存视图。
+    // addRecordToMemory 检查「IndexedDB 里有没有」永远是「有」——
+    // 所以恢复路径要显式传 countAsNew，否则「共 N 条」不会涨。
+    h.records.set('a', rec('a', 2));
+    useHistoryStore.setState({ records: [], totalCount: 0 });
+    useHistoryStore.getState().addRecordToMemory(rec('a', 2), { countAsNew: true });
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('addRecordToMemory 不带 countAsNew 时不涨计数（记录已在库里）', async () => {
+    h.records.set('a', rec('a', 2));
+    useHistoryStore.setState({ records: [], totalCount: 0 });
+    useHistoryStore.getState().addRecordToMemory(rec('a', 2));
+    await Promise.resolve();
+    expect(useHistoryStore.getState().totalCount).toBe(0);
+  });
 });
 
 describe('removeRecord', () => {

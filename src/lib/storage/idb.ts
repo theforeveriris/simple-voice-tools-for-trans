@@ -272,6 +272,10 @@ export async function idbGetKV<T>(key: string): Promise<T | undefined> {
  * IndexedDB 的事务在同一个 readwrite 事务里覆盖多个仓库时是原子的：
  * 提交前别的标签页看不到中间状态，事务之间也不会互相穿插。
  *
+ * 注意事务里的读取：**不能直接读 \`IDBRequest.result\`**——
+请求还没完成时
+ * 读它会抛 InvalidStateError。要用 \`await\` 等请求完成（见 idbRequestValue）。
+ *
  * @param stores 参与的仓库名
  * @param fn 事务体：拿到各仓库的对象存储后自己读写；
  *   返回 false 表示放弃（事务回滚，不做任何写入）
@@ -315,6 +319,19 @@ export function idbTransaction<T>(
       }
     })();
   }));
+}
+
+/**
+ * 等一个 IndexedDB 请求完成并取它的结果。
+ *
+ * 事务里读值必须走这里：直接读 \`request.result\` 在请求完成前会抛
+ * InvalidStateError（事务会因此中止）。
+ */
+export function idbRequestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+  });
 }
 
 export function idbPutKV(key: string, value: unknown): Promise<void> {

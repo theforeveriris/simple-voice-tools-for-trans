@@ -184,8 +184,10 @@ export function RecordingRecoveryPrompt() {
         toast.error(t('recover.failed'));
         return;
       }
-      // 记录已经在上面的事务里写进 IndexedDB 了，这里只更新内存视图
-      useHistoryStore.getState().addRecordToMemory(record);
+      // 记录已经在上面的事务里写进 IndexedDB 了，这里只更新内存视图。
+      // 计数要手动加：addRecordToMemory 检查的是「IndexedDB 里有没有这条」，
+      // 而它刚刚才写进去——查出来永远是「有」，计数就不会涨。
+      useHistoryStore.getState().addRecordToMemory(record, { countAsNew: true });
       setDraft(null);
       // 应用锁切换会卸载/重挂本组件；清掉扫描缓存，避免恢复后再次弹出
       startupScan = Promise.resolve(null);
@@ -201,11 +203,16 @@ export function RecordingRecoveryPrompt() {
       // 对账找不到记录，草稿会留在盘上，认领过期后下次启动
       // 又提示恢复同一份音频。
       //
+      // requireAudio 跟着「这次到底存没存音频」走：设置里关掉保存音频时
+      // 音频本来就不在库里，要求音频存在就永远清不掉草稿——
+      // 草稿会一直留着，下次启动又提示恢复同一份音频。
+      //
       // 清理失败也不能释放认领：记录已经落库，释放了会让下次启动
       // 又提示恢复同一份音频。认领会在 10 分钟后自动过期。
       try {
-        const cleared = await clearRecordingDraftByRecord(meta.id, record.id, true);
-        if (!cleared) await clearRecordingDraftIfSaved(true);
+        const needAudio = savedAudio != null;
+        const cleared = await clearRecordingDraftByRecord(meta.id, record.id, needAudio);
+        if (!cleared) await clearRecordingDraftIfSaved(needAudio);
       } catch (err) {
         console.error('清理录音草稿失败:', err);
       }
