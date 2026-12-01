@@ -306,16 +306,24 @@ export function GenUiBlock({
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   // 运行档：live 组件默认未运行（等用户点「运行」）；静态档永远剥掉脚本
   //
-  // 授权绑定到用户点击「运行」时的 html：同一个实例后来收到新的 html
-  // （或同一位置换成静态档）时，running 自动变回 false——否则旧的授权会
-  // 让新内容未经确认就执行脚本。
-  const [runHtml, setRunHtml] = useState<string | null>(null);
-  const running = live && runHtml === html;
+  // 授权绑定到用户点击「运行」时的那份内容：内容或档位一变，授权立即失效
+  // （渲染期派生重置，避免 effect 级联渲染）。否则同一实例改回之前批准过的
+  // 内容、或从可运行档切到静态档再切回来时，旧授权会直接生效，脚本未经
+  // 新的确认就执行。
+  const [consent, setConsent] = useState<{ html: string; live: boolean } | null>(null);
+  const [prevInput, setPrevInput] = useState({ html, live });
+  if (prevInput.html !== html || prevInput.live !== live) {
+    setPrevInput({ html, live });
+    setConsent(null);
+  }
+  const running = live && consent?.html === html && consent.live === true;
   const [doc, setDoc] = useState(() => buildGenUiDocument(stripGenUiScripts(html)));
-  // 看门狗状态：'pending' 等待组件就绪，'ok' 已就绪，'failed' 超时/异常
-  const [loadState, setLoadState] = useState<'pending' | 'ok' | 'failed'>('pending');
-  // 组件脚本是否已回报就绪：看门狗从这一刻开始计时
-  const [readyReported, setReadyReported] = useState(false);
+  // 装载阶段：
+  // - 'loading'：iframe 已创建，还没收到任何消息
+  // - 'ready'：组件脚本已回报就绪（svt-genui-ready）
+  // - 'ok'：已收到高度上报，尺寸可用
+  // - 'failed'：超时未就绪 / 未上报高度，卸载 iframe 并给出重试
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'ok' | 'failed'>('loading');
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
@@ -344,6 +352,8 @@ export function GenUiBlock({
   // 懒挂载：只有进入视口才创建 iframe；离屏后卸载，长对话里不会攒一堆 iframe
   const holderRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  // 失败分支渲染的是另一个节点，holder 会换人——观察器需要重新观察
+  const failed = loadState === 'failed';
   // 主题变化：把新的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢）
   const themeKey = useStore((s) => [
     s.settings.theme, s.settings.huePreset, s.settings.hue,
@@ -371,7 +381,9 @@ export function GenUiBlock({
     );
     observer.observe(holder);
     return () => observer.disconnect();
-  }, [lazy]);
+    // failed 变化会换掉 holder 元素（失败分支是另一个节点），
+    // 必须重新观察，否则「重试」后组件离屏就再也挂不上了。
+  }, [lazy, failed]);
 
   /** 把当前主题的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢） */
   const pushTheme = useCallback(() => {
@@ -390,8 +402,7 @@ export function GenUiBlock({
     const id = requestAnimationFrame(() => {
       setDoc(buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
-      setLoadState('pending');
-      setReadyReported(false);
+      setLoadState('loading');
     });
     return () => cancelAnimationFrame(id);
   }, [html, retryKey, running, visible]);
@@ -413,8 +424,7 @@ export function GenUiBlock({
       if (data?.type === 'svt-genui-ready') {
         // 组件脚本就绪：补推一次当前主题（避免消息早于脚本就绪而丢失）
         pushTheme();
-        setReadyReported(true);
-        setLoadState('ok');
+        setLoadState((prev) => (prev === 'loading' ? 'ready' : prev));
         return;
       }
       if (data?.type === GENUI_ACTION_MESSAGE) {
@@ -437,16 +447,18 @@ export function GenUiBlock({
     return () => window.removeEventListener('message', onMessage);
   }, [onActionIntent, pushTheme]);
 
-  // 看门狗：脚本就绪后仍收不到高度上报才判定失败。
+  // 看门狗：两个阶段都要有上限，否则组件永远静默就没人卸载它。
   //
-  // 不能从装载就开始计时：组件里的脚本可能跑很久（重活 / 动画），
-  // 页面被切到后台时 rAF 也会停摆——那不是「组件坏了」，不该误判为失败。
-  // 组件脚本就绪（svt-genui-ready）后才开始计时。
+  // - 'loading'：iframe 建好却一直没回报就绪 → 视为失败（脚本崩了 / 没跑）
+  // - 'ready'：就绪了却始终不上报高度 → 视为失败（高度脚本被去掉等）
+  //
+  // 计时从「组件就绪」之后才收紧：从装载就计时会把「脚本跑很久」或
+  // 「页面切后台导致 rAF 停摆」误判成坏组件。
   useEffect(() => {
-    if (loadState !== 'pending' || !readyReported) return;
+    if (loadState !== 'loading' && loadState !== 'ready') return;
     const timer = window.setTimeout(() => setLoadState('failed'), LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [loadState, retryKey, readyReported]);
+  }, [loadState, retryKey]);
 
   if (html.length > MAX_GENUI_CHARS) {
     return (
@@ -458,12 +470,17 @@ export function GenUiBlock({
 
   if (loadState === 'failed') {
     return (
-      <div className="my-3 flex items-center gap-2 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
+      <div
+        // 失败分支也要挂 holder：观察器随后要重新观察它，
+        // 否则「重试」后组件仍然离屏、永不重新挂载。
+        ref={holderRef}
+        className="my-3 flex items-center gap-2 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2"
+      >
         <span className="min-w-0 flex-1">{t('assistant.genuiFailed')}</span>
         <button
           type="button"
           onClick={() => {
-            setLoadState('pending');
+            setLoadState('loading');
             setRetryKey((k) => k + 1);
           }}
           className="shrink-0 rounded-full px-2 py-1 font-medium text-accent transition-opacity hover:opacity-70"
@@ -491,7 +508,7 @@ export function GenUiBlock({
           <span className="min-w-0 flex-1">{t('assistant.genuiRunHint')}</span>
           <button
             type="button"
-            onClick={() => setRunHtml(html)}
+            onClick={() => setConsent({ html, live: true })}
             className="shrink-0 rounded-full bg-accent px-2.5 py-1 font-medium text-on-accent transition-opacity hover:opacity-90"
           >
             {t('assistant.genuiRun')}
