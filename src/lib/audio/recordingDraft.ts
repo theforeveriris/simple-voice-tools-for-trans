@@ -155,11 +155,21 @@ export async function claimRecordingDraft(draftId: string): Promise<DraftClaim |
   return next;
 }
 
-/** 释放认领（恢复失败或丢弃后，让草稿可以再次被提示） */
-export async function releaseRecordingDraftClaim(draftId: string): Promise<void> {
+/**
+ * 释放认领（恢复失败或丢弃后，让草稿可以再次被提示）。
+ *
+ * 只释放「自己拿到的那次」认领：认领过期后另一次恢复可能已经拿到新的认领，
+ * 这时按 draftId 无条件删除会把别人的认领也删掉，导致两次恢复并行。
+ * 因此要同时匹配认领 id。
+ */
+export async function releaseRecordingDraftClaim(
+  draftId: string,
+  claimId?: string,
+): Promise<void> {
   await queue;
   const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
   if (!meta || meta.id !== draftId || !meta.claim) return;
+  if (claimId && meta.claim.id !== claimId) return; // 认领已被别人接管
   const rest: RecordingDraftMeta = { ...meta };
   delete rest.claim;
   await idbPutKV(META_KEY, rest);

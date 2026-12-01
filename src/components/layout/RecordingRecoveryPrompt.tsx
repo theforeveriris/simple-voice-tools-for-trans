@@ -22,6 +22,7 @@ import {
   linkRecordingDraftRecord,
   loadRecordingDraft,
   releaseRecordingDraftClaim,
+  type DraftClaim,
   type RecordingDraft,
 } from '@/lib/audio/recordingDraft';
 import { maybeAutoBackup } from '@/lib/backup/local';
@@ -95,6 +96,9 @@ export function RecordingRecoveryPrompt() {
     const id = draft?.meta.id;
     setDraft(null);
     startupScan = Promise.resolve(null);
+    // 放弃也要释放认领：否则认领标记会留在 meta 里（草稿虽被删掉，
+    // 但同一份 meta 仍可能被扫描看到）
+    void releaseRecordingDraftClaim(id ?? '');
     void clearRecordingDraft(id);
     toast.success(t('recover.discarded'));
   };
@@ -106,7 +110,18 @@ export function RecordingRecoveryPrompt() {
     // 先认领草稿：analyzeAudioFile 可能耗时数秒，这期间如果应用被关闭 / 刷新，
     // 草稿仍是「未认领」状态，下次启动会再提示一次 —— 恢复两次就会多出
     // 两条几乎一样的记录。
-    const claim = await claimRecordingDraft(meta.id);
+    let claim: DraftClaim | null = null;
+    try {
+      claim = await claimRecordingDraft(meta.id);
+    } catch (err) {
+      // 认领写入失败（IndexedDB 错误）：按恢复失败处理。
+      // 不能调 releaseRecordingDraftClaim —— 这次根本没拿到认领，
+      // 释放会误删另一次恢复持有的认领。
+      console.error('认领录音草稿失败:', err);
+      setRestoring(false);
+      toast.error(t('recover.failed'));
+      return;
+    }
     if (!claim) {
       setRestoring(false);
       toast.info(t('recover.alreadyClaimed'));
@@ -130,7 +145,7 @@ export function RecordingRecoveryPrompt() {
       const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
       if (!saved) {
         // 写库失败：保留草稿和弹窗，用户可以重试或下次启动再恢复
-        await releaseRecordingDraftClaim(meta.id);
+        await releaseRecordingDraftClaim(meta.id, claim.id);
         toast.error(t('recover.failed'));
         return;
       }
@@ -146,7 +161,7 @@ export function RecordingRecoveryPrompt() {
       toast.success(t('recover.restored'));
     } catch (err) {
       // 草稿保留，用户可以重试或手动放弃（释放认领，允许再次尝试）
-      await releaseRecordingDraftClaim(meta.id);
+      await releaseRecordingDraftClaim(meta.id, claim.id);
       toast.error(err instanceof Error && 'reason' in err ? t(importErrorKey(err)) : t('recover.failed'));
     } finally {
       setRestoring(false);

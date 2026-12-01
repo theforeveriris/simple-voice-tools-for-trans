@@ -27,10 +27,12 @@ vi.mock('@/lib/storage/idb', () => ({
 import {
   clearRecordingDraft,
   clearRecordingDraftIfSaved,
+  claimRecordingDraft,
   draftRecordExists,
   hasRecordingDraft,
   loadRecordingDraft,
   markRecordingDraftRecordId,
+  releaseRecordingDraftClaim,
   startRecordingDraft,
   appendRecordingDraftChunk,
 } from './recordingDraft';
@@ -50,6 +52,38 @@ describe('recordingDraft', () => {
     h.audio.clear();
     await clearRecordingDraft();
     h.kv.clear();
+  });
+
+  it('认领后同一份草稿不能再被认领', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    expect(first).not.toBeNull();
+    expect(await claimRecordingDraft(meta.id)).toBeNull();
+  });
+
+  it('释放认领后可以再次认领', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    expect(await claimRecordingDraft(meta.id)).not.toBeNull();
+  });
+
+  it('释放时认领 id 不匹配就不动（不误删别人的认领）', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    // 模拟：认领过期后另一次恢复拿到新认领
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    const second = await claimRecordingDraft(meta.id);
+    // 第一次恢复这时才失败：它的认领 id 已经过期，不能删掉第二次的
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    const draft = await loadRecordingDraft();
+    expect(draft?.meta.claim?.id).toBe(second!.id);
   });
 
   it('写入元数据与音频块后可重组 Blob', async () => {
