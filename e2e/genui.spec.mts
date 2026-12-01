@@ -94,6 +94,14 @@ test.describe('组件样例库：结构与安全边界', () => {
       .toContain('oninput');
   });
 
+  test('静态档不残留用户内容里的事件属性（含 <svg/onload=…> 这类斜杠写法）', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    const doc = await page.locator('[data-gallery="genui-static"] iframe').getAttribute('srcdoc');
+    // 只看 body 里的用户内容（站点注入的脚本自带 on* 事件）
+    const body = doc?.split('<body>')[1]?.split('<script>')[0] ?? '';
+    expect(body).not.toMatch(/on[a-z]+\s*=/i);
+  });
+
   test('模型写的死循环不会冻住应用（注入前被改成有界循环）', async ({ page }) => {
     await boot(page, { locale: 'zh-CN', theme: 'light' });
     const section = page.locator('[data-gallery="genui-hang"]');
