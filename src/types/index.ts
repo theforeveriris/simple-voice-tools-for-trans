@@ -534,6 +534,8 @@ export interface AppSettings {
   memoryAutoSave: 'auto' | 'off';
   /** AI 写操作权限：关闭 / 每次确认 */
   assistantWrites: 'off' | 'confirm';
+  /** 是否允许 AI 生成交互组件（关掉后只输出文字与原生图表） */
+  assistantComponents: boolean;
   /** 联网搜索：允许助手调用 Tavily 搜索公开网页（Key 存 IDB，默认关闭） */
   webSearchEnabled: boolean;
   /* ---------- AI 翻译语言（语言子页面） ---------- */

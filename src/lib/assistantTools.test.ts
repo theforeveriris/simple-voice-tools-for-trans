@@ -161,6 +161,142 @@ describe('runAssistantDataTool', () => {
     expect(out!.recordIds).toEqual(['a', 'b', 'c']);
   });
 
+  it('excludes duplicate records from trends by default', async () => {
+    // b2 与 b 数据完全一致（同一份录音的副本）
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('get_trends', { metric: 'f0', lastN: 8 }, dupCtx);
+    // 重复的那条被排除，样本仍是 3 条
+    expect(out!.summary).toBe('趋势：F0 中位 · 3 条');
+    expect(out!.text).toContain('已排除 1 条重复记录');
+  });
+
+  it('includes duplicate records when the user explicitly asks', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool(
+      'get_trends',
+      { metric: 'f0', lastN: 8, includeDuplicates: true },
+      dupCtx,
+    );
+    // 4 条都算进去了
+    expect(out!.summary).toBe('趋势：F0 中位 · 4 条');
+    expect(out!.text).toContain('已按用户要求包含全部记录');
+  });
+
+  it('excludes duplicate records from stats by default', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('get_stats', { selector: 'all' }, dupCtx);
+    expect(out!.summary).toBe('统计：3 条 · 平均 170 Hz');
+    expect(out!.text).toContain('已排除 1 条重复记录');
+  });
+
+  it('excludes duplicate records from the record list by default', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('query_records', { limit: 10 }, dupCtx);
+    expect(out!.summary).toBe('查询记录：3 条');
+    expect(out!.text).toContain('另有 1 条重复记录未列出');
+
+    const withDupes = await runAssistantDataTool(
+      'query_records',
+      { limit: 10, includeDuplicates: true },
+      dupCtx,
+    );
+    expect(withDupes!.summary).toBe('查询记录：4 条');
+  });
+
+  it('finds the baseline even when it is a duplicate copy', async () => {
+    // b2 与 b 数据一致 → b2 是副本；基线钉在 b2 上
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+      settings: { ...ctx.settings, baselineRecordId: 'b2' },
+    };
+    // 只选 baseline：不能因为副本被排除就返回空
+    const out = await runAssistantDataTool('get_stats', { selector: 'baseline' }, dupCtx);
+    expect(out!.summary).not.toBe('统计：0 条');
+    expect(out!.recordIds).toEqual(['b']);
+  });
+
+  it('keeps the in-range copy when the kept record is out of range', async () => {
+    // keeper 在 1 月，副本在 11 月：查 11 月时不能因为换成 keeper 就丢掉这条
+    const dupCtx = {
+      ...ctx,
+      records: [
+        record('old', Date.UTC(2026, 0, 1, 10), 'reading', { medianF0: 175, inTargetPct: 80 }),
+        record('new', Date.UTC(2026, 10, 3, 11), 'reading', { medianF0: 175, inTargetPct: 80 }),
+        record('x', Date.UTC(2026, 10, 5, 10), 'reading', { medianF0: 200, inTargetPct: 90 }),
+      ],
+    };
+    const out = await runAssistantDataTool(
+      'get_trends',
+      { metric: 'f0', from: '2026-11-01', to: '2026-11-30' },
+      dupCtx,
+    );
+    // 范围内的两条都在（old 换成 new 之后 old 本来也不在范围内）
+    expect(out!.summary).toBe('趋势：F0 中位 · 2 条');
+  });
+
+  it('keeps an out-of-range baseline available for comparison', async () => {
+    // 基线是 10 月录的，这次查的是 11 月：基线不在范围内，
+    // 但对比仍然要有意义（基线是钉死的那一条）
+    const baselineCtx = {
+      ...ctx,
+      records: [
+        record('base', Date.UTC(2026, 9, 1, 10), 'reading', { medianF0: 150 }),
+        record('nov', Date.UTC(2026, 10, 5, 10), 'reading', { medianF0: 200 }),
+      ],
+      settings: { ...ctx.settings, baselineRecordId: 'base' },
+    };
+    const out = await runAssistantDataTool(
+      'get_trends',
+      { metric: 'f0', from: '2026-11-01', to: '2026-11-30', compare: 'baseline' },
+      baselineCtx,
+    );
+    // 样本里只有 11 月那一条（基线不进样本）
+    expect(out!.summary).toBe('趋势：F0 中位 · 1 条');
+    // 但基线对比有结果（均值 200 − 基线 150 = +50）
+    expect(out!.text).toContain('均值相比基线 +50.0 Hz');
+  });
+
+  it('legacy records without a mode count as reading in the duplicate count', async () => {
+    // 旧记录没有 mode 字段：统计的模式过滤按 reading 处理，
+    // 重复计数也必须用同一口径，否则会数到不属于本次查询的记录
+    const legacy = record('legacy', Date.UTC(2026, 10, 2, 10), undefined, { medianF0: 175 });
+    const dupCtx = {
+      ...ctx,
+      records: [...ctx.records, legacy, record('legacy2', Date.UTC(2026, 10, 2, 11), undefined, { medianF0: 175 })],
+    };
+    const out = await runAssistantDataTool('query_records', { limit: 10, mode: 'reading' }, dupCtx);
+    // 旧记录（按 reading）与它的副本都在 reading 范围内 → 数到 1 条
+    expect(out!.text).toContain('另有 1 条重复记录未列出');
+  });
+
   it('reads pinned and page context through get_context', async () => {
     const out = await runAssistantDataTool('get_context', {}, {
       ...ctx,

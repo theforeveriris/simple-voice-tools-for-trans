@@ -30,6 +30,13 @@ export interface TrendOptions {
   to?: string | null;
   compare?: TrendCompare | null;
   baselineRecordId?: string | null;
+  /**
+   * 因「重复记录」被排除的记录 id。
+   *
+   * 调用方在筛选前就把重复记录过滤掉了，趋势函数本身看不到它们；
+   * 把 id 传进来，才能在结果里如实说明「本次样本里排除了几条」。
+   */
+  excludedDuplicateIds?: string[];
 }
 
 export interface TrendResult {
@@ -52,6 +59,8 @@ export interface TrendResult {
   previousDelta: number | null;
   baselineDelta: number | null;
   compare: TrendCompare | null;
+  /** 本次筛选范围内被当作重复而排除的记录数 */
+  excludedDuplicateIds: string[];
 }
 
 const METRIC_LABEL: Record<TrendMetric, string> = {
@@ -288,6 +297,7 @@ export function computeTrend(
     previousDelta: summary && previousMean != null ? summary.mean - previousMean : null,
     baselineDelta: summary && baselineValue != null ? summary.mean - baselineValue : null,
     compare: options.compare ?? null,
+    excludedDuplicateIds: options.excludedDuplicateIds ?? [],
   };
 }
 

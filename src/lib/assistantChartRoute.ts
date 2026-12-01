@@ -12,7 +12,9 @@ export const IMG_KINDS = ['pitch', 'formant', 'energy', 'vowel'] as const;
 export type ImgKind = (typeof IMG_KINDS)[number];
 
 /** TrendChart 目前支持的纵轴指标 */
-export const TREND_CHART_METRICS = ['f0', 'mpt', 'cpps'] as const;
+export const TREND_CHART_METRICS = [
+  'f0', 'f1', 'f2', 'mpt', 'cpps', 'jitter', 'shimmer', 'hnr', 'inTarget', 'duration',
+] as const;
 export type TrendChartMetric = (typeof TREND_CHART_METRICS)[number];
 
 export interface AssistantChartPart {
@@ -38,7 +40,7 @@ export function isTrendChartMetric(v: string): v is TrendChartMetric {
   return (TREND_CHART_METRICS as readonly string[]).includes(v);
 }
 
-const CHART_RE = /!\[([^\]]*)\]\((record:\/\/([A-Za-z0-9_.-]+)\/(\w+)|trend:\/\/([a-z0-9]+)\/last:(\d{1,2})|compare:\/\/([A-Za-z0-9_.-]+),([A-Za-z0-9_.-]+)\/(\w+))\)/g;
+const CHART_RE = /!\[([^\]]*)\]\((record:\/\/([A-Za-z0-9_.-]+)\/(\w+)|trend:\/\/([A-Za-z0-9_]+)\/last:(\d{1,2})|compare:\/\/([A-Za-z0-9_.-]+),([A-Za-z0-9_.-]+)\/(\w+))\)/g;
 
 /**
  * 文本 → 分段：图表引用独立成段，其余走 Markdown。

@@ -262,6 +262,122 @@ export async function idbGetKV<T>(key: string): Promise<T | undefined> {
   return withStore<T | undefined>(STORE_KV, 'readonly', (s) => s.get(key) as IDBRequest<T | undefined>);
 }
 
+/**
+ * 跨仓库的原子事务。
+ *
+ * 恢复录音的「存记录 + 写回草稿」必须是一个整体：
+ * 中间如果被另一个标签页插进来（认领被接管），就会出现
+ * 「记录存了、草稿却指向别人的记录」这种错位。
+ *
+ * IndexedDB 的事务在同一个 readwrite 事务里覆盖多个仓库时是原子的：
+ * 提交前别的标签页看不到中间状态，事务之间也不会互相穿插。
+ *
+ * 注意事务里的读取：**不能直接读 \`IDBRequest.result\`**——
+请求还没完成时
+ * 读它会抛 InvalidStateError。要用 \`await\` 等请求完成（见 idbRequestValue）。
+ *
+ * @param stores 参与的仓库名
+ * @param fn 事务体：拿到各仓库的对象存储后自己读写；
+ *   返回 false 表示放弃（事务回滚，不做任何写入）
+ */
+export function idbTransaction<T>(
+  stores: string[],
+  fn: (tx: IDBTransaction) => T | Promise<T> | false,
+  options?: { onError?: (err: unknown) => void },
+): Promise<T | false> {
+  const db = openDb();
+  return db.then((database) => new Promise<T | false>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = database.transaction(stores, 'readwrite');
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let result: T | undefined;
+    // 「主动放弃」与「真的出错」要分开：
+    // 主动放弃时我们调用 tx.abort()，事务会触发 onerror / onabort ——那是
+    // **预期**的结果，不该当成错误 reject（否则「草稿已被别人认领」会变成
+    // 一个异常，而不是一个「false」）。
+    let aborted = false;
+    let failure: unknown = null;
+    let settled = false;
+    const settleFalse = () => {
+      if (settled) return;
+      settled = true;
+      resolve(false);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      if (aborted) resolve(false);
+      else resolve(result as T);
+    };
+    tx.onerror = () => {
+      // 主动放弃也会触发 onerror：那是预期结果
+      if (aborted) {
+        settleFalse();
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      reject(tx.error ?? new Error('Transaction failed'));
+    };
+    tx.onabort = () => {
+      if (aborted) {
+        settleFalse();
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      reject(tx.error ?? failure ?? new Error('Transaction aborted'));
+    };
+    void (async () => {
+      try {
+        const value = await fn(tx);
+        if (value === false) {
+          // 放弃：回滚，不写入任何东西
+          aborted = true;
+          try {
+            tx.abort();
+          } catch {
+            // 事务已经结束了
+            settleFalse();
+          }
+          return;
+        }
+        result = value;
+      } catch (err) {
+        failure = err;
+        aborted = true;
+        try {
+          tx.abort();
+        } catch {
+          // 事务已经结束了
+        }
+        // 写入失败（DataCloneError / 配额满 / 约束冲突…）：
+        // 事务已经回滚，调用方要的是「没存成」而不是一个异常。
+        // 但如果调用方想区分原因，可以看 options.onError。
+        options?.onError?.(err);
+        settleFalse();
+      }
+    })();
+  }));
+}
+
+/**
+ * 等一个 IndexedDB 请求完成并取它的结果。
+ *
+ * 事务里读值必须走这里：直接读 \`request.result\` 在请求完成前会抛
+ * InvalidStateError（事务会因此中止）。
+ */
+export function idbRequestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+  });
+}
+
 export function idbPutKV(key: string, value: unknown): Promise<void> {
   return withStore(STORE_KV, 'readwrite', (s) => {
     s.put(value, key);

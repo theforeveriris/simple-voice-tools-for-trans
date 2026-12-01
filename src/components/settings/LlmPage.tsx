@@ -19,6 +19,7 @@ import type { AppSettings } from '@/types';
 import { SettingsSection, SettingRow } from './rows';
 import { LlmProfilesSection } from './LlmProfilesSection';
 import { LlmUsageSection } from './LlmUsageSection';
+import { GenUiDiagnosticsSection } from './GenUiDiagnosticsSection';
 import { WebSearchSection } from './WebSearchSection';
 import { PromptPage } from './PromptPage';
 import { MemoryPage } from './MemoryPage';
@@ -26,6 +27,7 @@ import { useStore } from '@/store/useStore';
 import { useActiveLlmConfig, useLlmProfiles } from '@/lib/llmProfiles';
 import { useMemories } from '@/lib/memory';
 import { Switch } from '@/components/ui';
+import { InfoTip } from './InfoTip';
 import { testLlmConnection } from '@/lib/llm';
 import { MOTION } from '@/lib/motion';
 
@@ -186,6 +188,13 @@ export function LlmPage({
               aria-label={t('settings.assistantWrites')}
             />
           </SettingRow>
+          <SettingRow label={<InfoTip label={t('settings.assistantComponents')} text={t('settings.assistantComponentsDesc')} />}>
+            <Switch
+              checked={settings.assistantComponents !== false}
+              onCheckedChange={(v) => update({ assistantComponents: v })}
+              aria-label={t('settings.assistantComponents')}
+            />
+          </SettingRow>
         </SettingsSection>
 
         {/* ⑥ 联网搜索（Tavily BYOK） */}
@@ -193,6 +202,9 @@ export function LlmPage({
 
         {/* ⑦ 用量与费用 */}
         <LlmUsageSection settings={settings} />
+
+        {/* ⑧ 交互组件诊断（本机统计） */}
+        <GenUiDiagnosticsSection />
       </motion.div>
 
 

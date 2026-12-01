@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLlmAdviceResult, buildSystemPrompt, extractDataLines, cachedLlmAdvice } from './llm';
+import { parseLlmAdviceResult, buildSystemPrompt, extractDataLines, cachedLlmAdvice, normalizeStopReason } from './llm';
 import { loadLlmResult } from './llmResultStore';
 
 const BASE = '内置分析标准 ## Analysis standard';
@@ -126,6 +126,29 @@ describe('extractDataLines', () => {
   });
 });
 
+
+describe('normalizeStopReason', () => {
+  it('OpenAI 的 length 归为截断', () => {
+    expect(normalizeStopReason('length')).toBe('length');
+  });
+
+  it('Anthropic 的 max_tokens 归为截断', () => {
+    expect(normalizeStopReason('max_tokens')).toBe('length');
+  });
+
+  it('正常结束归为 stop', () => {
+    expect(normalizeStopReason('stop')).toBe('stop');
+    expect(normalizeStopReason('end_turn')).toBe('stop');
+    expect(normalizeStopReason('stop_sequence')).toBe('stop');
+  });
+
+  it('缺失或未知值不误判为截断', () => {
+    expect(normalizeStopReason(undefined)).toBe('stop');
+    expect(normalizeStopReason(null)).toBe('stop');
+    expect(normalizeStopReason('')).toBe('stop');
+    expect(normalizeStopReason('content_filter')).toBe('other');
+  });
+});
 
 describe('cachedLlmAdvice（内存 + 持久化二级缓存）', () => {
   it('同键只调用一次，命中返回同一结果', async () => {

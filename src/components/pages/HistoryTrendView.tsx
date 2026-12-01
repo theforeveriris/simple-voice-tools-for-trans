@@ -9,6 +9,21 @@ import { CalendarDays } from 'lucide-react';
 import { TrendChart } from '@/components/charts/TrendChart';
 import { ChartTableToggle, TrendDataTable } from '@/components/charts/DataTableView';
 import { hasTrendMetricData, type TrendMetric } from '@/lib/trendMetric';
+import type { DictKey } from '@/i18n';
+
+/** 趋势指标按钮的文案键 */
+type TrendMetricLabelKey = Extract<DictKey,
+  | 'history.trendMetricF0'
+  | 'history.trendMetricF1'
+  | 'history.trendMetricF2'
+  | 'history.trendMetricMpt'
+  | 'history.trendMetricCpps'
+  | 'history.trendMetricJitter'
+  | 'history.trendMetricShimmer'
+  | 'history.trendMetricHnr'
+  | 'history.trendMetricInTarget'
+  | 'history.trendMetricDuration'
+>;
 import { DiaryHeatmap } from '@/components/charts/DiaryHeatmap';
 import type { DiaryMetric } from '@/components/charts/DiaryHeatmap';
 import { t } from '@/i18n';
@@ -31,11 +46,18 @@ const DIARY_METRICS: { id: DiaryMetric; labelKey: 'history.diaryMetricCount' | '
   { id: 'avgF0', labelKey: 'history.diaryMetricF0' },
 ];
 
-/** 趋势图纵轴指标切换：平均基频 / 最长声时 MPT（长音）/ CPPS（需录音音频） */
-const TREND_METRICS: { id: TrendMetric; labelKey: 'history.trendMetricF0' | 'history.trendMetricMpt' | 'history.trendMetricCpps' }[] = [
+/** 趋势图纵轴指标切换：基频 / 共振峰 / 最长声时 MPT / 嗓音质量 / 靶标命中 / 时长 */
+const TREND_METRICS: { id: TrendMetric; labelKey: TrendMetricLabelKey }[] = [
   { id: 'f0', labelKey: 'history.trendMetricF0' },
+  { id: 'f1', labelKey: 'history.trendMetricF1' },
+  { id: 'f2', labelKey: 'history.trendMetricF2' },
   { id: 'mpt', labelKey: 'history.trendMetricMpt' },
   { id: 'cpps', labelKey: 'history.trendMetricCpps' },
+  { id: 'jitter', labelKey: 'history.trendMetricJitter' },
+  { id: 'shimmer', labelKey: 'history.trendMetricShimmer' },
+  { id: 'hnr', labelKey: 'history.trendMetricHnr' },
+  { id: 'inTarget', labelKey: 'history.trendMetricInTarget' },
+  { id: 'duration', labelKey: 'history.trendMetricDuration' },
 ];
 
 export function HistoryTrendView({

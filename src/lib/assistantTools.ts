@@ -25,6 +25,8 @@ import {
   type MdcMetric,
 } from './measurement';
 import { buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector } from './assistantCommandRuntime';
+import { resolveKeptRecordId } from './assistantDuplicates';
+import { pickRepresentatives } from './assistantDedup';
 
 export type AssistantToolContext = {
   records: AnalysisRecord[];
@@ -54,6 +56,11 @@ export type AssistantToolOutcome = {
   summary: string;
   /** 结果里出现过的记录 id（供图表与上下文面板） */
   recordIds?: string[];
+  /**
+   * 结构化结果：宿主据此原生渲染表格 / 指标卡，
+   * 模型不必（也不该）自己手写一遍这些数字。
+   */
+  view?: AssistantToolView;
   /** 命中的内置文档 */
   docs?: { title: string; chars: number }[];
   /** 联网搜索来源（展示引用链接） */
@@ -67,6 +74,13 @@ export type AssistantToolOutcome = {
   /** 需要用户一次提交的多问题卡 */
   pendingChoiceSet?: import('./assistantChoice').PendingChoiceSet;
 };
+
+/** 工具结果的结构化视图：宿主原生渲染用 */
+export type AssistantToolView =
+  /** 记录列表：表格 */
+  | { kind: 'records'; columns: string[]; rows: string[][]; recordIds: string[] }
+  /** 聚合统计：指标网格 */
+  | { kind: 'metrics'; title: string; metrics: { label: string; value: string; unit?: string; emphasis?: boolean }[] };
 
 const MAX_QUERY = 20;
 
@@ -91,6 +105,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
           minimum: 1,
           maximum: MAX_QUERY,
           description: `最多返回几条，默认 8（上限 ${MAX_QUERY}）`,
+        },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也列出来。默认 false；只有用户明确要求「把重复的也算进去」时才设为 true',
         },
       },
       required: [],
@@ -163,6 +182,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
           enum: ['previous', 'baseline'],
           description: '与紧邻的上一周期比较，或与设置中的基线记录比较（可选）',
         },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也算进去。默认 false——重复记录会把均值与斜率算歪；只有用户明确要求「按全部记录算」时才设为 true',
+        },
       },
       required: ['metric'],
     },
@@ -221,6 +245,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
         mode: {
           type: 'string',
           description: '测试模式：reading / sustained / glide，也接受「朗读 / 长音 / 滑音」（可选）',
+        },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也算进去。默认 false——重复记录会把平均值算歪；只有用户明确要求「按全部记录算」时才设为 true',
         },
       },
       required: [],
@@ -323,23 +352,57 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
   const mode = args.mode === 'reading' || args.mode === 'sustained' || args.mode === 'glide' ? args.mode : null;
   const limitRaw = typeof args.limit === 'number' ? Math.round(args.limit) : 8;
   const limit = Math.min(MAX_QUERY, Math.max(1, limitRaw));
-  const matched = ctx.records
-    .filter((r) => (from == null || r.createdAt >= from) && (to == null || r.createdAt <= to))
-    .filter((r) => !mode || r.mode === mode)
-    .sort((a, b) => b.createdAt - a.createdAt);
-  if (matched.length === 0) {
+  // 重复记录默认不列出来（同一份录音的副本）。用户明确要求时可以带上。
+  const includeDuplicates = args.includeDuplicates === true;
+  // 范围判定：模式与日期段。
+  //
+  // 旧记录没有 mode 字段，按 reading 处理——与统计的模式过滤一致
+  // （否则同一批记录在两处口径不同：「排除了几条」会数到不属于
+  // 本次查询的重复记录）。
+  const inScope = (r: AnalysisRecord): boolean => {
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
+    if (from != null && r.createdAt < from) return false;
+    if (to != null && r.createdAt > to) return false;
+    return true;
+  };
+  // 每个重复分组只列一条：保留的那条在范围内就用它，
+  // 不在就用范围内的那条（否则这段录音会整个掉出这次查询）。
+  const dedup = includeDuplicates
+    ? { records: ctx.records.filter(inScope), excludedIds: [] as string[] }
+    : pickRepresentatives(ctx.records, inScope);
+  const unique = [...dedup.records].sort((a, b) => b.createdAt - a.createdAt);
+  if (unique.length === 0) {
     return { text: '没有符合条件的记录。', summary: '查询记录：0 条', recordIds: [] };
   }
-  const shown = matched.slice(0, limit);
+  const shown = unique.slice(0, limit);
   const lines = [
-    `共 ${matched.length} 条，按时间从新到旧，显示前 ${shown.length} 条：`,
+    `共 ${unique.length} 条，按时间从新到旧，显示前 ${shown.length} 条：`,
     ...shown.map(summaryLine),
   ];
-  if (matched.length > shown.length) lines.push(`（还有 ${matched.length - shown.length} 条未显示，可缩小时间范围）`);
+  if (unique.length > shown.length) lines.push(`（还有 ${unique.length - shown.length} 条未显示，可缩小时间范围）`);
+  // 「排除了几条」= 真正被去掉的那些
+  if (dedup.excludedIds.length > 0) {
+    lines.push(`（另有 ${dedup.excludedIds.length} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
+  }
   return {
     text: lines.join('\n'),
-    summary: `查询记录：${matched.length} 条`,
+    summary: `查询记录：${unique.length} 条`,
     recordIds: shown.map((r) => r.id),
+    // 宿主原生渲染：模型不必再手写一遍这张表
+    view: {
+      kind: 'records',
+      columns: ['日期', '模式', '时长', 'F0 中位', '靶标命中'],
+      // 只渲染前若干行：聊天气泡里 20 行表格太长，读起来也累；
+      // 完整数据模型那边看得到（工具结果文本里仍有全部条目）。
+      rows: shown.slice(0, 8).map((r) => [
+        dateLabel(r.createdAt),
+        modeLabel(r.mode),
+        `${fmt(r.stats.durationSec, 1)}s`,
+        `${fmt(r.stats.medianF0)} Hz`,
+        r.stats.inTargetPct != null ? `${fmt(r.stats.inTargetPct)}%` : '—',
+      ]),
+      recordIds: shown.map((r) => r.id),
+    },
   };
 }
 
@@ -463,12 +526,59 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
     : null;
   const from = typeof args.from === 'string' ? args.from : null;
   const to = typeof args.to === 'string' ? args.to : null;
-  const baselineRecordId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
-  const options = { lastN, mode, from, to, compare, baselineRecordId };
-  const result = computeTrend(ctx.records, metric, options);
+
+  // 重复记录默认不参与趋势计算（同一份录音算两次会把均值与斜率算歪）。
+  // 这是默认而不是禁止：用户明确要求时可以带上——这时要在结果里说清楚。
+  const includeDuplicates = args.includeDuplicates === true;
+  // 基线若本身是重复记录里的副本，要换算成保留的那条（否则基线值取不到）
+  const baselineId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
+  const baselineRecordId = baselineId ? resolveKeptRecordId(ctx.records, baselineId) : null;
+  // 范围判定：模式与日期段。旧记录没有 mode 字段，按 reading 处理
+  // （与统计的模式过滤一致）。
+  const inRange = (r: AnalysisRecord): boolean => {
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
+    const fromTs = from ? Date.parse(`${from}T00:00:00`) : null;
+    const toTs = to ? Date.parse(`${to}T23:59:59.999`) : null;
+    if (Number.isFinite(fromTs) && r.createdAt < fromTs!) return false;
+    if (Number.isFinite(toTs) && r.createdAt > toTs!) return false;
+    return true;
+  };
+  // 每个重复分组只留一条代表：
+  // 保留的那条在范围内就用它，不在就用范围内的那条（否则这段录音会
+  // 整个掉出范围）。真正被去掉的才是「排除了几条」。
+  const dedup = includeDuplicates
+    ? { records: ctx.records.filter(inRange), excludedIds: [] as string[] }
+    : pickRepresentatives(ctx.records, inRange);
+  // 基线要留着做对比，即使它不在范围内（基线是三个月前录的，
+  // 而这次查的是最近一周——对比仍然有意义）。
+  // 但它**不进趋势样本**：样本是「最近这批记录」。
+  const baselineRecord = baselineRecordId
+    ? ctx.records.find((r) => r.id === baselineRecordId) ?? null
+    : null;
+  const uniqueRecords = baselineRecord && !dedup.records.some((r) => r.id === baselineRecord.id)
+    ? [...dedup.records, baselineRecord]
+    : dedup.records;
+
+  const options = {
+    lastN,
+    mode,
+    from,
+    to,
+    compare,
+    baselineRecordId,
+  };
+  const result = computeTrend(uniqueRecords, metric, options);
   let text = formatTrendText(result, options);
   if (compare === 'baseline' && !baselineRecordId) {
     text += '\n未设置基线记录，无法比较基线；可先在分析页把某条记录设为基线。';
+  }
+  // 「排除了几条」= **真正被去掉**的那些：范围内有两条、只留一条 → 1 条；
+  // 范围内只有 1 条、它被保留 → 0 条。
+  if (dedup.excludedIds.length > 0) {
+    text += `\n已排除 ${dedup.excludedIds.length} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
+      + '用户明确要求按全部记录计算时，加上 includeDuplicates=true。';
+  } else if (includeDuplicates) {
+    text += '\n已按用户要求包含全部记录（默认会排除重复记录）。';
   }
   return {
     text,
@@ -563,8 +673,16 @@ export async function runAssistantDataTool(
         selectors,
         ctx.settings.baselineRecordId,
         normalizeModeArg(args.mode),
+        args.includeDuplicates === true,
       );
-      return { text: report.text, summary: report.summary, recordIds: report.recordIds };
+      return {
+        text: report.text,
+        summary: report.summary,
+        recordIds: report.recordIds,
+        ...(report.metrics
+          ? { view: { kind: 'metrics' as const, title: '统计', metrics: report.metrics } }
+          : {}),
+      };
     }
     case 'get_context': {
       const report = buildContextReport({

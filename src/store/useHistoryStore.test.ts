@@ -10,6 +10,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('@/lib/storage/idb', () => ({
   idbGetAllRecords: async () => [...h.records.values()],
+  idbGetRecord: async (id: string) => h.records.get(id),
   idbPutRecord: async (r: { id: string }) => { h.records.set(r.id, r); },
   idbPutRecords: async (rs: { id: string }[]) => { h.puts++; for (const r of rs) h.records.set(r.id, r); },
   idbDeleteRecord: async (id: string) => { h.records.delete(id); },
@@ -55,6 +56,48 @@ beforeEach(() => {
   h.trash.clear();
   h.puts = 0;
   useHistoryStore.setState({ records: [], trash: [], totalCount: 0, ready: false });
+});
+
+describe('addRecord', () => {
+  it('同 id 重复写入不再增加计数', async () => {
+    // 恢复重试会用同一个 id 再写一次：记录没有变多，计数不该涨
+    useHistoryStore.setState({ records: [rec('a', 2)], totalCount: 1 });
+    await useHistoryStore.getState().addRecord(rec('a', 2));
+    expect(useHistoryStore.getState().records).toHaveLength(1);
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('新记录正常计数', async () => {
+    await useHistoryStore.getState().addRecord(rec('a', 2));
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('窗口外的同 id 记录也不算新增', async () => {
+    // 内存视图只有最近 MAX_HISTORY 条：窗口外的同 id 记录
+    // 写进来时不该让计数虚高
+    h.records.set('a', rec('a', 2));
+    useHistoryStore.setState({ records: [], totalCount: 1 });
+    await useHistoryStore.getState().addRecord(rec('a', 2));
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('恢复流程用 addRecordToMemory：记录已在库里，但计数照样涨', () => {
+    // 恢复流程先在事务里把记录写进 IndexedDB，再更新内存视图。
+    // addRecordToMemory 检查「IndexedDB 里有没有」永远是「有」——
+    // 所以恢复路径要显式传 countAsNew，否则「共 N 条」不会涨。
+    h.records.set('a', rec('a', 2));
+    useHistoryStore.setState({ records: [], totalCount: 0 });
+    useHistoryStore.getState().addRecordToMemory(rec('a', 2), { countAsNew: true });
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('addRecordToMemory 不带 countAsNew 时不涨计数（记录已在库里）', async () => {
+    h.records.set('a', rec('a', 2));
+    useHistoryStore.setState({ records: [], totalCount: 0 });
+    useHistoryStore.getState().addRecordToMemory(rec('a', 2));
+    await Promise.resolve();
+    expect(useHistoryStore.getState().totalCount).toBe(0);
+  });
 });
 
 describe('removeRecord', () => {

@@ -180,6 +180,111 @@ maxTok       = max(1024, context − 系统提示 tokens − replyReserve)
 
 ---
 
+## 四·五、交互组件（widget 与 genui）
+
+助手回复里的交互组件分三层，从「最可信」到「最自由」：
+
+| 层 | 谁生成 | 数据来源 | 能否影响应用 |
+| --- | --- | --- | --- |
+| 工具结果视图 | 站点 | 工具查出的真实数据 | 只读展示 |
+| `widget` | 模型给 JSON | 模型填的数值（应来自工具结果） | 否（只是展示与本地交互） |
+| `genui` | 模型写 HTML/CSS/JS | 模型自己写 | 只能「提议」动作，经宿主校验 + 用户确认 |
+
+### 工具结果视图（宿主渲染）
+
+`query_records` 的记录清单与 `get_stats` 的聚合指标由站点直接渲染成表格 / 指标卡，
+模型只负责解读与结论——既省 token，也更难编造数字。
+
+### widget：结构化组件协议
+
+模型输出一个 JSON，站点用 React 组件渲染：
+
+```text
+```widget
+{"type":"metrics","title":"本周概览","metrics":[{"label":"平均 F0","value":"168","unit":"Hz"}]}
+```
+```
+
+支持的 type：`metrics`（指标网格）、`slider`（滑块）、`switch`（开关）、
+`segmented`（分段选择）、`table`（表格）、`note`（提示条）；
+可另加 `title` / `description`。
+
+解析层做长度裁剪与区间兜底（滑块越界夹回区间、表格缺列补齐）；
+非法 JSON 或未知 type 降级为普通文本，不会渲染半成品组件。
+
+### genui：自由 HTML 组件
+
+````genui` 围栏里是一段 HTML 片段，````genui-live` 允许脚本。
+
+**安全边界**：
+
+- 跑在 `sandbox="allow-scripts"` 的 iframe 里（无 `allow-same-origin`）：
+  拿不到父页面的 DOM、localStorage、IndexedDB；
+- 文档头 CSP：`default-src 'none'`、`connect-src 'none'`、`form-action 'none'`、
+  `frame-src 'none'`、`object-src 'none'`；图片 / 媒体仅 `data:` / `blob:`；
+- 权限策略（`allow`）显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入；
+- 父页面的 CSP `frame-src 'none'`（`index.html`）挡住 iframe 自导航到外站——
+  导航后会按对方自己的 CSP 加载资源，那会绕过子文档的断网限制；
+- 外链不直接放行：链接守卫脚本把点击上报给宿主，宿主弹确认框后再交给系统浏览器。
+
+**分档执行**：
+
+- ````genui`（静态档，默认）：注入前剥掉 `<script>` 与行内事件属性；
+- ````genui-live`（可运行档）：默认也不执行，用户点「运行」后才带上脚本。
+
+**死循环清理**：iframe 与父页面共享事件循环，模型写的 `while(true){}` 会让父层的
+看门狗定时器一起停摆，整个浏览器失去响应（已实测确认；`data:` / `blob:` URL
+同样共享进程，换 URL 形态救不了）。因此注入前会把明显的无限循环
+（`while (true)` / `while(!0)` / `for (;;)`）改成带计数上限的循环（上限 1000 次）。
+
+**动作桥**：组件可以「提议」一个动作，但不能直接改应用状态：
+
+```html
+<button data-svt-action="setTarget" data-min="150" data-max="230">应用到设置</button>
+```
+
+iframe 通过 `postMessage` 提交意图，宿主用 `createAssistantAction` 重新校验
+（参数越界、记录不存在、AI 写入关闭都会被拒），通过后写进消息上下文，
+由现成的 `ActionCard` 让用户确认后才执行。白名单只有 `setTarget` /
+`setBaseline` / `open`。
+
+**可访问性审查**：渲染前做静态检查（不执行脚本）——交互元素缺可读名称、
+`div` 冒充按钮、标题层级跳跃、组件自己声明 `lang`；命中的问题以提示条展示。
+沙箱基础样式另补了可见焦点、40px 触控区与 `prefers-reduced-motion` 处理。
+
+审查提示是**给开发者看的诊断信息**：只在开发构建或 URL 带 `?debug=1` /
+`?gallery=1` 时显示（见 `src/lib/devMode.ts`）——普通用户看到的是干净的成品，
+挂一条黄色警告看着像出错。
+
+**降级路径**：
+
+- 装载后 5 秒内收不到高度上报 → 卸载 iframe，显示可重试的失败提示；
+- 看门狗只在组件**可见**时计时：离屏块根本没在装载，计时没有意义，
+  还会让「重试」永远处于失败态；
+- 主题切换用 `postMessage` 推送 CSS 变量，不重建文档（组件内部状态不丢）；
+- 组件按视口懒挂载，离开视口即卸载；
+- 未闭合的围栏（模型漏写或被截断）在定稿后降级为正文 + 提示，不再永久转圈；
+- 数字校验只处理非 genui 的正文：组件代码整块抽出成占位符，改完再放回。
+
+**运行授权**：授权绑定到用户点「运行」时的那份内容与档位（`{ html, live }`）。
+内容或档位一变授权立即失效——否则模型改了内容，脚本未经新的确认就又跑了。
+文档内容是**渲染期派生**的（`useMemo`），不放在 state 里：离屏 iframe 重新挂载时
+不会拿到上一份文档（旧文档可能还带着已授权的脚本）。
+
+**开关与降级**：
+
+- 设置 → 大模型 →「允许 AI 生成交互组件」：关掉后只输出文字与原生图表，
+  组件降级为正文，沙箱脚本也不运行；
+- 模型档案的「生成交互组件」能力标记为关时，用精简版视觉规范；
+- 档案的「工具调用」能力标记为关时，跳过工具循环，只用预注入的上下文回答。
+
+### 诊断
+
+设置 → 大模型 →「交互组件诊断」展示本机统计：渲染数、失败数、平均体积、
+主题同步次数。只存 IndexedDB，不联网、不上报、不进设置导出。
+
+---
+
 ## 五、工具清单
 
 | 工具 | 类别 | 作用 | 关键限制 |
@@ -188,9 +293,9 @@ maxTok       = max(1024, context − 系统提示 tokens − replyReserve)
 | `get_record` | 数据 | 单条记录详细统计 | 需要记录 id |
 | `compare_records` | 数据 | 两条记录指标对比 | 需要两个 id |
 | `search_docs` | 数据 | 检索内置文档 | 只查文档，不查录音 |
-| `get_trends` | 数据 | 均值 / 中位 / 波动 / 斜率 / 命中率 / 与上期或基线对比 | 最近 N 条上限 20 |
+| `get_trends` | 数据 | 均值 / 中位 / 波动 / 斜率 / 命中率 / 与上期或基线对比 | 最近 N 条上限 20；默认排除重复记录 |
 | `search_chats` | 数据 | 跨对话检索「上次说过」 | 排除私密对话 |
-| `get_stats` | 数据 | 一组记录的本地聚合（条数 / 均值 / 中位 / P10–P90 / 靶标 / 时长 / 模式） | 只读；range + mode 取交集 |
+| `get_stats` | 数据 | 一组记录的本地聚合（条数 / 均值 / 中位 / P10–P90 / 靶标 / 时长 / 模式） | 只读；range + mode 取交集；默认排除重复记录 |
 | `get_context` | 数据 | 当前对话 pinned 记录 / 页面 / 基线 / 记忆与隐私状态 | 只读 |
 | `run_command` | 命令 | 执行 stats / context / attach / detach / open | 与用户 / 命令同一能力；录音、删除、新建对话不开放 |
 | `web_search` | 网络 | Tavily BYOK 搜索公开网页 | 默认关闭；Key 存 IDB；私密对话禁用；最多 5 条 |
@@ -208,6 +313,19 @@ maxTok       = max(1024, context − 系统提示 tokens − replyReserve)
 > 主对话没有「直接写记忆」的工具；`save_memory` 只出现在自动 / 手动记忆写作请求里，避免模型在回答中悄悄改记忆。
 >
 > `web_search` 只在 设置 → 大模型 → 联网搜索 开启并配置 Tavily Key 时出现；搜索 query 会发送给 Tavily，结果按不可信资料处理，回答气泡的「本轮上下文」显示来源链接。
+
+### 重复记录
+
+同一份录音被存了两遍（历史上崩溃恢复的竞态导致的，见 `lib/audio/recordingDraft.ts`
+的草稿认领机制）会把均值与斜率算歪——同一段录音算两次，均值被拉向那个值。
+
+`lib/assistantDuplicates.ts` 按「时长 + 关键统计量在容差内一致」判定同一份录音
+（刻意不用「创建时间接近」：同一时间录两次是合法练习）。`get_trends` / `get_stats`
+默认排除重复记录（保留最早的一条），并在结果里说明排除了几条。
+
+这是**默认**而不是禁止：用户明确要求「按全部记录算」时，工具接受
+`includeDuplicates=true`，结果里会说明这次的口径不同。基线若钉在一条重复副本上，
+换算成保留的那条，否则基线值取不到。
 
 ---
 
@@ -300,9 +418,16 @@ maxTok       = max(1024, context − 系统提示 tokens − replyReserve)
 - 上下文长度、模型能力、工具支持都由用户配置的接口决定；
 - token 估算按「CJK ≈ 1 token/字、其他 ≈ 4 字符/token」粗略计算，服务商未返回 usage 时存在倍级误差；
 - 主对话的 OpenAI 请求没有设置 `max_tokens`，回复长度只受模型与上下文限制；Anthropic 请求固定 2048；
+- **输出被 `max_tokens` 截断时**（`finish_reason=length` / `stop_reason=max_tokens`）会在末尾追加提示；
 - 图片附件字段已预留，但当前版本没有视觉模型接入；
 - 私密对话、记忆、对话都只在本机；换设备不会同步（备份只含记录与音频，不含对话与记忆）；
-- 摘要、记忆、工具结果都是本机文本，不经过服务器；但模型请求本身会离开本机，发送内容可在「AI 请求日志」查看。
+- 摘要、记忆、工具结果都是本机文本，不经过服务器；但模型请求本身会离开本机，发送内容可在「AI 请求日志」查看；
+- **genui 组件与父页面共享事件循环**：模型写的死循环已由注入前的清理挡掉（改成有界循环），
+  但非常规写法仍可能卡住组件所在的那个 iframe；此时看门狗会在 5 秒后卸载它，
+  代价是组件内容丢失；
+- **genui 里的数据是模型写死的**：不随记录变化实时更新，也无法回传操作结果
+  （要影响应用只能走动作桥，且需用户确认）；
+- **widget 只做展示与本地交互**：不读应用数据、不触发工具。
 
 ---
 
@@ -315,4 +440,14 @@ maxTok       = max(1024, context − 系统提示 tokens − replyReserve)
 
 主要测试：
 
-`assistantAgent.test.ts`、`assistantTools.test.ts`、`assistantActions.test.ts`、`assistantChoice.test.ts`、`assistantContext.test.ts`、`assistantContent.test.ts`、`assistantCommands.test.ts`、`assistantNumerals.test.ts`、`chatSummary.test.ts`、`chatSearch.test.ts`、`memory.test.ts`、`memoryTools.test.ts`、`memoryConsolidate.test.ts`、`llmProfiles.test.ts`、`llmModels.test.ts`、`llmUsage.test.ts`、`llmRequestLog.test.ts`、`safety.test.ts`。
+`assistantAgent.test.ts`、`assistantTools.test.ts`、`assistantActions.test.ts`、`assistantChoice.test.ts`、`assistantContext.test.ts`、`assistantContent.test.ts`、`assistantCommands.test.ts`、`assistantNumerals.test.ts`、`assistantWidgets.test.ts`、`assistantGenuiScript.test.ts`、`assistantGenuiA11y.test.ts`、`assistantGenuiBridge.test.ts`、`assistantGenuiProtect.test.ts`、`assistantGenuiDiagnostics.test.ts`、`assistantDuplicates.test.ts`、`chatSummary.test.ts`、`chatSearch.test.ts`、`memory.test.ts`、`memoryTools.test.ts`、`memoryConsolidate.test.ts`、`llmProfiles.test.ts`、`llmModels.test.ts`、`llmUsage.test.ts`、`llmRequestLog.test.ts`、`safety.test.ts`。
+
+端到端：`e2e/genui.spec.mts`（组件样例库的截图回归与安全边界断言）、
+`e2e/genuiLifecycle.spec.mts`（组件生命周期：授权失效、离屏挂载、档位往返）、
+`e2e/decoy.spec.mts`（伪装空间的沙箱边界）。
+
+开发辅助入口（仅开发构建）：
+
+- `/?gallery=1` 组件样例库：各类 widget 与 genui 的形态，供截图回归；
+- `/?lab=1` 组件生命周期实验室：可自由改组件的 HTML、档位与懒挂载开关，
+  供 e2e 覆盖「样例库里的静态组件测不到」的行为。

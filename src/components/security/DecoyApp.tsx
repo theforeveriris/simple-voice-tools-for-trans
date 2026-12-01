@@ -321,6 +321,8 @@ export function DecoyApp() {
         <iframe
           title={t('security.decoyTemplateCustom')}
           sandbox="allow-scripts"
+          // 权限策略：显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入
+          allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-write 'none'"
           referrerPolicy="no-referrer"
           srcDoc={buildDecoyDocument(look.code, decoyThemeVars())}
           className="absolute inset-0 h-full w-full border-0 bg-surface"

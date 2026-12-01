@@ -7,6 +7,8 @@
 import type { AnalysisRecord } from '@/types';
 import type { LlmToolSpec } from '@/lib/llm';
 import { resolveRecordSelectors } from './assistantCommands';
+import { resolveKeptRecordId } from './assistantDuplicates';
+import { pickRepresentatives } from './assistantDedup';
 
 export interface AssistantCommandReport {
   title: string;
@@ -15,6 +17,8 @@ export interface AssistantCommandReport {
   summary: string;
   /** 结果涉及的记录 id */
   recordIds: string[];
+  /** 宿主原生渲染用的结构化指标（统计类报告才有） */
+  metrics?: { label: string; value: string; unit?: string; emphasis?: boolean }[];
 }
 
 export interface ContextReportInput {
@@ -183,11 +187,41 @@ export function buildStatsReport(
   selectors: string[],
   baselineRecordId?: string | null,
   mode?: 'reading' | 'sustained' | 'glide' | null,
+  includeDuplicates = false,
 ): AssistantCommandReport {
-  const resolved = resolveRecordSelectors(selectors, records, baselineRecordId ?? undefined);
-  const matched = mode
-    ? resolved.filter((r) => (r.mode ?? 'reading') === mode)
-    : resolved;
+  // 基线若钉在一条重复副本上，换算成保留的那条——
+  // 否则 pool 里找不到它，「baseline」选择器会返回空。
+  // 用户明确要求带上重复记录时保留原 id（点名要看的记录不该被换掉）。
+  const baselineInPool = baselineRecordId && !includeDuplicates
+    ? resolveKeptRecordId(records, baselineRecordId)
+    : baselineRecordId;
+  // 先按选择器定出**范围**（用全量记录），再在范围里排除重复记录。
+  // 反过来做（先排除再选）会让「排除了几条」对不上这次的范围：
+  // 历史里的重复可能都在别的模式或日期段里。
+  const scoped = resolveRecordSelectors(selectors, records, baselineInPool ?? undefined);
+  // 明确点名了 id 的选择器要能找到那条记录——即使它恰好是条重复副本
+  // （用户点名要看的记录不该被悄悄换掉或消失）。
+  const explicitlyNamed = new Set<string>();
+  for (const selector of selectors) {
+    const raw = selector.trim();
+    if (raw.startsWith('id:')) explicitlyNamed.add(raw.slice(3));
+    else if (records.some((r) => r.id === raw)) explicitlyNamed.add(raw);
+  }
+  // 范围判定：选择器选中的 + 模式
+  const inScope = (r: AnalysisRecord): boolean => {
+    if (!scoped.some((s) => s.id === r.id)) return false;
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
+    return true;
+  };
+  // 每个重复分组只留一条代表：保留的那条在范围内就用它，
+  // 不在就用范围内的那条（否则 latest 选中的副本会让范围整个空掉）。
+  // 点名的记录不算「被排除」——用户点名要看的，不该被换掉。
+  const dedup = includeDuplicates
+    ? { records: scoped.filter(inScope), excludedIds: [] as string[] }
+    : pickRepresentatives(records, inScope);
+  const matched = dedup.records;
+  // 「排除了几条」= 真正被去掉的那些（点名的除外）
+  const excludedInScope = dedup.excludedIds.filter((id) => !explicitlyNamed.has(id)).length;
   if (!matched.length) {
     return {
       title: '统计',
@@ -231,6 +265,9 @@ export function buildStatsReport(
       : '靶标命中：无靶标数据',
     `总时长 ${durationText(totalSec)} · 平均 ${durationText(totalSec / count)}`,
     ...(modeLine ? [`模式：${modeLine}`] : []),
+    ...(excludedInScope > 0
+      ? [`已排除 ${excludedInScope} 条重复记录（同一份录音的副本，默认不参与统计）`]
+      : []),
   ];
 
   return {
@@ -238,6 +275,18 @@ export function buildStatsReport(
     text: lines.join('\n'),
     summary: `统计：${count} 条 · 平均 ${one(avgF0)} Hz`,
     recordIds: sorted.slice(-20).map((r) => r.id),
+    // 宿主原生渲染：模型不必再手写一遍这些聚合数字
+    metrics: [
+      { label: '记录数', value: String(count) },
+      { label: '平均 F0', value: one(avgF0), unit: 'Hz' },
+      { label: '中位 F0', value: one(medianF0), unit: 'Hz', emphasis: true },
+      { label: 'P10', value: one(p10), unit: 'Hz' },
+      { label: 'P90', value: one(p90), unit: 'Hz' },
+      ...(inTarget.length
+        ? [{ label: '靶标命中', value: one(mean(inTarget)), unit: '%', emphasis: true }]
+        : []),
+      { label: '总时长', value: one(totalSec), unit: 's' },
+    ],
   };
 }
 

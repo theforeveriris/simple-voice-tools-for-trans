@@ -11,7 +11,7 @@ import type { AnalysisRecord } from '@/types';
 import { MAX_HISTORY } from '@/constants';
 import { t } from '@/i18n';
 import {
-  idbGetAllRecords, idbPutRecord, idbPutRecords, idbClearRecords,
+  idbGetAllRecords, idbGetRecord, idbPutRecord, idbPutRecords, idbClearRecords,
   idbGetAudio, idbPutAudio, idbClearAudio,
   idbGetAllTrash, idbMoveRecordToTrash, idbRestoreTrashBatch, idbPurgeTrash,
   idbDeleteTrash, idbClearTrash, type TrashedRecord,
@@ -61,6 +61,8 @@ interface HistoryState {
   hydrate: () => Promise<void>;
   /** 新增一条记录（最新在数组头部），可附带音频 Blob；返回是否落库成功 */
   addRecord: (record: AnalysisRecord, audioBlob?: Blob) => Promise<boolean>;
+  /** 只更新内存视图（记录已由别处写入 IndexedDB） */
+  addRecordToMemory: (record: AnalysisRecord, opts?: { countAsNew?: boolean }) => void;
   /** 删除一条记录（移入回收站，30 天后自动清理） */
   removeRecord: (id: string) => void;
   /** 从回收站恢复记录（音频仍在）；返回是否持久化成功 */
@@ -160,18 +162,55 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
   },
 
   addRecord: (record, audioBlob) => {
+    // 插入**之前**记下是否已有同 id 的记录：
+    // 插入之后内存视图里就有了，判断永远为真。
+    const existedInMemory = get().records.some((r) => r.id === record.id);
     set((state) => ({
       records: dedupeSorted([record, ...state.records]),
       // 撤销删除 / 重新导入时清掉同 id 的回收站条目
       trash: state.trash.filter((item) => item.id !== record.id),
-      totalCount: state.totalCount + 1,
     }));
     return persist(async () => {
+      // 计数要跟**全量**记录比：内存视图只有最近 MAX_HISTORY 条，
+      // 窗口外的同 id 记录写进来时不算新增，否则「共 N 条」会虚高。
+      const exists = existedInMemory
+        || await idbGetRecord(record.id).then((r) => r != null).catch(() => false);
+      if (!exists) set((s) => ({ totalCount: s.totalCount + 1 }));
       await idbPutRecord(record);
       if (audioBlob) await idbPutAudio(record.id, audioBlob);
       // 回收站清理失败不影响记录/音频已保存的事实
       await idbDeleteTrash(record.id).catch(() => undefined);
     });
+  },
+
+  /**
+   * 只更新内存视图（记录已经由别处写进 IndexedDB）。
+   *
+   * 恢复录音的「存记录 + 写回草稿」要在**一个** IndexedDB 事务里完成
+   * （见 lib/audio/recordingDraft.ts 的 saveClaimedDraft），所以不能走
+   * addRecord——它自己会再写一次库，事务的原子性就没了。
+   * 这个方法只把记录放进内存，让界面立刻看到它。
+   *
+   * countAsNew：调用方已经知道这条是新记录时要传 true
+   * （恢复流程里记录刚写进库，查「IndexedDB 里有没有」永远是「有」，
+   * 计数就不会涨）。
+   */
+  addRecordToMemory: (record, opts) => {
+    const existedInMemory = get().records.some((r) => r.id === record.id);
+    set((state) => ({
+      records: dedupeSorted([record, ...state.records]),
+      trash: state.trash.filter((item) => item.id !== record.id),
+    }));
+    if (opts?.countAsNew) {
+      if (!existedInMemory) set((s) => ({ totalCount: s.totalCount + 1 }));
+      return;
+    }
+    // 计数同样要跟全量比：窗口外的同 id 记录不算新增
+    void (async () => {
+      const exists = existedInMemory
+        || await idbGetRecord(record.id).then((r) => r != null).catch(() => false);
+      if (!exists) set((s) => ({ totalCount: s.totalCount + 1 }));
+    })();
   },
 
   removeRecord: (id) => {

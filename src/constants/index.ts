@@ -245,6 +245,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   practiceReminderTime: '20:00',
   memoryAutoSave: 'auto',
   assistantWrites: 'confirm',
+  // 允许 AI 生成交互组件（默认开；关掉后只输出文字与原生图表）
+  assistantComponents: true,
   webSearchEnabled: false,
   // AI 翻译语言（语言子页面）
   aiTranslateEnabled: false,

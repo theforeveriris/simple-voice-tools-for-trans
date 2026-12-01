@@ -3,6 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      父级 CSP：禁止任何 iframe 嵌入（frame-src 'none'）。
+      应用内的 iframe 全部走 srcDoc（AI 交互组件、伪装空间自定义代码），
+      不需要外部文档；这条同时挡住「iframe 内脚本自导航到外站」——
+      子文档的 CSP 只约束初始 srcdoc，导航后按对方自己的 CSP 加载资源。
+      注意：不要在这里加 default-src / script-src，避免影响应用自身与原生壳。
+    -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'" />
     <meta name="description" content="基于 Web Audio API 的语音测试与分析工具：YIN 音高检测、LPC 共振峰提取、能量分析。数据仅保存在本地浏览器。" />
     <meta name="theme-color" content="#FBF2F2" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />

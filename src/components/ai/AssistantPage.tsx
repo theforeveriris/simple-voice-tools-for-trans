@@ -25,7 +25,7 @@ import { motion } from 'framer-motion';
 import { MOTION } from '@/lib/motion';
 import {
   ArrowUp, Ban, Brain, Check, ChevronDown, Copy, Download, GitBranch, ListTree, Loader2, MoreHorizontal, PanelRight, Paperclip, X,
-  Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, AudioLines, ArrowLeft, Settings2, Star, Shield, ShieldOff,
+  Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, AudioLines, ArrowLeft, Settings2, Star, Shield, ShieldOff, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
@@ -35,7 +35,7 @@ import { runAssistantTools } from '@/lib/assistantAgent';
 import { extractThinkTags, parseTextToolCalls } from '@/lib/llmTextTools';
 import { ASSISTANT_DATA_TOOLS, runAssistantDataTool } from '@/lib/assistantTools';
 import type { AssistantToolOutcome } from '@/lib/assistantTools';
-import { ASSISTANT_ACTION_TOOLS, runAssistantActionTool, type AssistantAction } from '@/lib/assistantActions';
+import { ASSISTANT_ACTION_TOOLS, runAssistantActionTool, createAssistantAction, type AssistantAction } from '@/lib/assistantActions';
 import { ASSISTANT_COMMAND_TOOL, buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector, type AssistantCommandReport } from '@/lib/assistantCommandRuntime';
 import { PRACTICE_PLAN_TOOLS, runPracticePlanTool } from '@/lib/practicePlanTools';
 import { getPracticePlanState, planSummaryForPrompt } from '@/lib/practicePlan';
@@ -80,7 +80,11 @@ import {
 } from '@/lib/assistantCommands';
 import { loadTavilyKey, subscribeTavilyKey } from '@/lib/webSearch';
 import { renderAssistantMessage } from '@/lib/assistantContent';
+import { protectGenuiBlocks, restoreGenuiBlocks } from '@/lib/assistantGenuiProtect';
+import type { GenUiActionIntent } from '@/lib/assistantGenuiBridge';
 import { GenUiBlock } from '@/lib/assistantGenui';
+import { WidgetBlock } from './WidgetBlock';
+import { ToolResultView } from './ToolResultView';
 import { ContextPanel } from '@/components/ai/ContextPanel';
 import { MemorySavedCard } from '@/components/ai/MemorySavedCard';
 import { ActionCard } from '@/components/ai/ActionCard';
@@ -185,16 +189,29 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 一次要问几个互不依赖的问题（如方向、频率、时长）时，用 ask_choice_set 放进同一张卡片分页回答、一次提交；如果下一题取决于上一题答案，则用 ask_choice 逐轮询问。',
   '【引用记录图表】',
   '- 单条记录：![一句说明](record://<记录id>/<kind>)；kind 只能是 pitch（音高）/ formant（F1/F2）/ energy（能量）/ vowel（元音散点）。',
-  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 只能是 f0（平均基频）/ mpt（最长声时）/ cpps；n 取 2–20，默认 8。',
+  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 可选 f0（平均基频）/ f1（F1 均值）/ f2（F2 均值）/ mpt（最长声时）/ cpps / jitter / shimmer / hnr / inTarget（靶标命中）/ duration（录音时长）；n 取 2–20，默认 8。',
   '- 两条对比：![一句说明](compare://<idA>,<idB>/<kind>)；kind 只能是 pitch / formant / energy。',
   '- 记录 id 必须来自下方历史清单的「id」字段或【本轮工具查询结果】；没有可用记录时如实说明并请用户提供 id，绝不编造。',
   '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张，同一记录最多 2 种图；不要每段都配图，也不要用文字重复图里已能看出的所有数字。',
   '- 说明文字要写「看什么」（如「句中段稳定在 150–170 Hz」），不要只写「图表」「F0 图」。',
   '- 不要用 genui 重画已有原生图表；不要把 record:// / trend:// / compare:// 放进 genui 或代码块。',
+  '【记录清单与统计表】',
+  '- query_records 的记录清单与 get_stats 的统计指标由站点直接渲染成表格 / 指标卡，你不需要再抄一遍这些数字；在正文里只做解读与结论，指出该看哪几行。',
+  '- 要展示自己算出来的表格时，默认用 Markdown 表格（| 列 | 列 |）：更轻、也天然可复制。只有需要交互（可点选、可折叠）时才用 ```widget（type=table）；不要用 genui 手写 HTML 表格。',
+  '【结构化组件 widget】',
+  '- 需要交互控件（指标网格 / 滑块 / 开关 / 分段选择 / 表格 / 提示条）时，优先用 ```widget 围栏放一个 JSON 对象，由站点渲染：主题、可访问性、响应式都由站点保证，也更省 token。',
+  '- 支持的 type：metrics（metrics: [{label,value,unit?,emphasis?}]）、slider（slider: {min,max,step?,value?,label?,unit?}）、switch（switch: {checked?,label?}）、segmented（segmented: {options:[{id,label}],value?,label?}）、table（table: {columns:[],rows:[[]]}）、note（note: {text,tone?:neutral|info|success|warning|error}）。可另加 title / description。',
+  '- widget 只表达交互与展示，不会读取用户数据；数据必须来自工具结果。纯文字能讲清就不要用 widget。',
+  '【可访问性】',
+  '- 生成 HTML 组件时必须用语义标签（button / input / label / table），给每个交互元素可读名称（文本或 aria-label），不要用 div 冒充按钮；标题层级不要跳级；状态不能只靠颜色表达。',
+  '- 组件里的按钮可以提议一个动作：在按钮上写 data-svt-action="setTarget" data-min="120" data-max="220"（或 setBaseline / open）。动作会先经过站点校验并弹出确认卡，用户确认后才生效；组件本身没有权限直接改数据。',
   '【genui 交互组件】',
-  '- 只在原生图表 + Markdown 不够时使用：滑块、开关、对比切换、计算器、可点选面板；普通解释不要用 genui。',
-  '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；每条回复最多 2 个，单个 ≤ 48KB；可写内联 <style>/<script>（沙箱运行，不能访问应用数据）。',
+  '- 只在原生图表 + Markdown + widget 都不够时使用：计算器、可点选面板、示意图；普通解释、表格、指标网格都不要用 genui。',
+  '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；单个 ≤ 48KB；可写内联 <style>（沙箱运行，不能访问应用数据）。',
+  '- 组件数量：默认一条回复最多 2 个（静态档 + live 档各算一个）。这是建议不是硬限制——用户明确要求更多时可以给，但每多一个都要说清它替代不了什么。',
+  '- ```genui 是静态档：组件里的 <script> 与 on* 事件属性会被剥掉，只展示外观。确实需要脚本（滑块联动、计算器）才用 ```genui-live：用户点「运行」后才会执行脚本。默认用 ```genui。',
   '- 外层卡片、背景、圆角、阴影由站点提供：根节点直接写内容，不要再包卡片/背景/阴影。',
+  '- 不要在组件里放外链；需要跳转时改用文字说明。组件里的链接会被拦截，由用户确认后才交给浏览器打开。',
   '- 颜色只用 CSS 变量：文字 --c-ink / --c-ink-2，主色 --c-accent，浅底 --c-accent-soft，卡片 --c-card，次级底 --c-surface-hi，分隔线 --c-line；透明度用 rgb(var(--c-xxx-rgb) / 0.1)。不要写死黑白/亮色，不要渐变或多套强调色，不要外链图片/字体/图标。',
   '- 版式：宽度 100%，不要固定宽度或横向滚动；内边距 12–14px，元素间距 8–12px，圆角 12–16px；正文 13px/1.6，标题 14px/600，辅助 11px，数字 tabular-nums；标题最多两级。',
   '- 尺寸自适应：高度由内容决定，不要写固定 height / min-height:100vh，也不要给内部容器 overflow:auto|scroll——组件内不允许出现任何滚动条；内容多就拆成分区或折叠，文字/表格用换行与收缩，绝不横向溢出。',
@@ -223,6 +240,7 @@ function toolPlannerSystem(
     '规则：需要用户的具体录音数据或官方文档时先查询；不要凭空编造记录 id、日期或指标；不要回答用户的问题，也不要解释。',
     '趋势、均值、中位数、波动、靶标命中率、本周 vs 上周、与基线比较，必须调用 get_trends；不要心算这些数字。',
     '需要一组记录的汇总（条数、平均 / 中位 F0、P10–P90、靶标命中率、总时长、模式分布）时调用 get_stats；即使用户没有说「统计」二字，也不要只凭上下文里的零散记录心算。',
+    '重复记录（同一份录音的副本）默认已被工具排除——算两次会把均值与斜率算歪。如果用户明确要求「按全部记录算 / 把重复的也算进去」，给 get_trends / get_stats / query_records 传 includeDuplicates=true，并说明这样算出来的数字与默认口径不同。',
     '需要确认当前对话固定了哪些记录、当前页面、基线、记忆 / 隐私状态时调用 get_context；用户问「你现在知道什么 / 引用了哪些记录」时必须调用。',
     '需要固定 / 取消固定记录、打开页面，或希望用统一的 / 命令能力时调用 run_command（command=stats/context/attach/detach/open，args 传参数）；web_search 是独立工具，直接调用 web_search，不要包进 run_command；不要回答「没有斜杠命令工具」。',
     ...(webSearchReady
@@ -237,8 +255,29 @@ function toolPlannerSystem(
   ].join('\n');
 }
 
+/**
+ * 精简版视觉规范：模型档案标记为「不支持交互组件」时使用。
+ * 只保留原生图表的语法，去掉 widget / genui 的整段说明。
+ */
+const ASSISTANT_VISUAL_GUIDE_PLAIN = [
+  '【引用记录图表】',
+  '- 单条记录：![一句说明](record://<记录id>/<kind>)；kind 只能是 pitch（音高）/ formant（F1/F2）/ energy（能量）/ vowel（元音散点）。',
+  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 可选 f0 / f1 / f2 / mpt / cpps / jitter / shimmer / hnr / inTarget / duration；n 取 2–20，默认 8。',
+  '- 两条对比：![一句说明](compare://<idA>,<idB>/<kind>)；kind 只能是 pitch / formant / energy。',
+  '- 记录 id 必须来自下方历史清单的「id」字段或【本轮工具查询结果】；没有可用记录时如实说明并请用户提供 id，绝不编造。',
+  '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张；说明文字要写「看什么」。',
+  '- 不要输出 HTML、代码块或自造组件；当前模型不生成交互组件。',
+].join('\n');
+
 /** 助手系统提示词：定位与边界 + 历史记录使用规则 + 内置文档摘录 + 长期记忆，按界面语言回答 */
-function systemPrompt(profile: string, history: string, docs = '', extra = '', memory = ''): string {
+function systemPrompt(
+  profile: string,
+  history: string,
+  docs = '',
+  extra = '',
+  memory = '',
+  visualGuide: string = ASSISTANT_VISUAL_GUIDE,
+): string {
   return [
     '你是 Simple Voice Tool for Trans 内置的 AI 助手——一个严肃的嗓音测量、分析与训练追踪工具。',
     '不要使用 emoji 或颜文字；用文字、Markdown、图表和交互组件表达。',
@@ -249,7 +288,7 @@ function systemPrompt(profile: string, history: string, docs = '', extra = '', m
     '记录里的底噪、麦克风、录音小时是自动采集的环境元数据：可用于解释数据可比性与可信度，缺失时不要假设，也不要据此做医学判断。',
     '如果工具结果显示「数据质量偏低 / 低」：先说明这次录音的可信度，建议在安静环境重录；不要把与测量波动相当的变化说成进步或退化。',
     '回复支持 Markdown：可用 **粗体**、*斜体*、`行内代码`、有序/无序列表、表格（| 列 | 列 |）、> 引用与 ## 小标题，让长回答结构清晰；除 genui 组件外不要输出代码块。',
-    ASSISTANT_VISUAL_GUIDE,
+    visualGuide,
     profile,
     memory,
     '如果用户要求你记住某事，或用户陈述了值得长期保留的偏好、要求或注意事项，用一句自包含的话复述要点；也可以请对方点消息下方的「记住」手动确认。系统会在回答后自动判断是否保存长期记忆；你没有直接写入记忆的工具，不要声称你已经记住。',
@@ -276,19 +315,23 @@ async function repairNumericAnswer(
 ): Promise<string> {
   const invalid = claims.map((claim) => claim.raw).join('、');
   const allowed = formatAllowedNumbers(sources);
+  // genui 围栏整块抽走：组件里的 HTML/CSS/JS 与控件数值不参与改写，
+  // 否则模型重写正文时会把组件代码改坏（标签、属性、数值都会被误改）
+  const protectedBlocks = protectGenuiBlocks(reply);
   const system = [
     '你是数字校验器。只修正回答中没有数据依据的数字，其他文字、Markdown 结构、图表引用（record:// / trend://）和语气保持不变。',
     '能对应到允许值的数字改成正确值；无法对应的数字删除或改成不带数字的表述。',
+    '⟪GENUI0⟫ 这类占位符代表回答里的交互组件代码，必须原样保留，不要展开、改写或删除。',
     '只输出修正后的完整回答，不要解释，不要新增结论。',
   ].join('\n');
   const user = [
     `【没有依据的数字】${invalid}`,
     `【本轮可用数字】${allowed || '（无）'}`,
     '【原回答】',
-    reply,
+    protectedBlocks.text,
   ].join('\n\n');
   const repaired = await llmChat(cfg, system, user, 0, signal, 'assistant');
-  return repaired.trim();
+  return restoreGenuiBlocks(repaired.trim(), protectedBlocks.blocks);
 }
 
 /** 记忆检索路由器：只决定是否需要长期记忆，并给出检索词 */
@@ -404,8 +447,23 @@ function ThinkBlock({
 }
 
 /** 消息正文：record:// 图表 / genui 组件独立成块，其余 Markdown（解析结果随文本缓存） */
-const MessageBody = memo(function MessageBody({ text }: { text: string }) {
-  const parts = useMemo(() => renderAssistantMessage(text), [text]);
+const MessageBody = memo(function MessageBody({
+  text,
+  final = true,
+  onGenUiAction,
+  components = true,
+}: {
+  text: string;
+  final?: boolean;
+  /** genui 组件提议的动作（宿主校验后转成待确认操作） */
+  onGenUiAction?: (intent: GenUiActionIntent) => void;
+  /** 是否允许渲染交互组件（关掉时组件降级为正文） */
+  components?: boolean;
+}) {
+  const parts = useMemo(
+    () => renderAssistantMessage(text, { final, brokenNotice: t('assistant.genuiTruncated') }),
+    [text, final],
+  );
   return (
     <>
       {parts.map((p, i) => {
@@ -441,13 +499,47 @@ const MessageBody = memo(function MessageBody({ text }: { text: string }) {
           );
         }
         if (p.type === 'genui') {
-          return <GenUiBlock key={i} html={p.content} />;
+          // 用户关掉交互组件时：组件降级为纯文本，不渲染 iframe
+          if (!components) {
+            return (
+              <span key={i} className="block">
+                {renderMarkdown(`\`\`\`genui\n${p.content}\n\`\`\``)}
+              </span>
+            );
+          }
+          return (
+            <GenUiBlock
+              key={i}
+              html={p.content}
+              live={p.live === true}
+              onActionIntent={onGenUiAction}
+            />
+          );
+        }
+        if (p.type === 'widget') {
+          if (!components) {
+            return (
+              <span key={i} className="block">
+                {renderMarkdown(p.widget.description ?? '')}
+              </span>
+            );
+          }
+          return <WidgetBlock key={i} widget={p.widget} />;
         }
         if (p.type === 'genui-pending') {
           return (
             <span key={i} className="my-2 flex items-center gap-1.5 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
               <Loader2 size={11} className="animate-spin" />
               {t('assistant.genuiPending')}
+            </span>
+          );
+        }
+        if (p.type === 'genui-broken') {
+          // 未闭合围栏（模型漏写或被截断）：提示组件不完整，内容已降级为正文
+          return (
+            <span key={i} className="my-2 flex items-center gap-1.5 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
+              <TriangleAlert size={11} className="shrink-0 text-amber-500" />
+              {t('assistant.genuiTruncated')}
             </span>
           );
         }
@@ -510,6 +602,8 @@ const Bubble = memo(function Bubble({
   onResolveChoice,
   onResolveChoiceSet,
   onOpenChat,
+  onGenUiAction,
+  componentsEnabled = true,
   allowMemory = true,
   anchorIndex,
 }: {
@@ -535,6 +629,10 @@ const Bubble = memo(function Bubble({
   onResolveChoice: (idx: number, choice: PendingChoice, result: ChoiceResult) => void;
   onResolveChoiceSet: (idx: number, set: PendingChoiceSet, result: ChoiceSetResult) => void;
   onOpenChat: (chatId: string, messageIndex: number) => void;
+  /** genui 组件提议的动作：转成待确认操作 */
+  onGenUiAction?: (idx: number, intent: GenUiActionIntent) => void;
+  /** 是否允许渲染交互组件（关掉时组件降级为正文） */
+  componentsEnabled?: boolean;
 }) {
   useI18n();
   const mine = m.role === 'user';
@@ -564,7 +662,12 @@ const Bubble = memo(function Bubble({
           ? null
           : (m.content || (streaming ? (liveThink ? '' : '…') : '')))
         : (m.content
-          ? <MessageBody text={m.content} />
+          ? <MessageBody
+              text={m.content}
+              final={!streaming}
+              onGenUiAction={onGenUiAction ? (intent) => onGenUiAction(idx, intent) : undefined}
+              components={componentsEnabled}
+            />
           : (streaming ? (liveThink ? '' : '…') : ''))}
       {!mine && !streaming && m.context?.pendingChoice && (
         <ChoiceCard
@@ -628,6 +731,14 @@ const Bubble = memo(function Bubble({
           messageIndex={idx}
           action={m.context.pendingAction}
         />
+      )}
+      {/* 工具结果的结构化视图：宿主原生渲染表格 / 指标卡 */}
+      {!mine && !streaming && (m.context?.toolViews?.length ?? 0) > 0 && (
+        <>
+          {m.context!.toolViews!.map((view, viewIndex) => (
+            <ToolResultView key={`view-${viewIndex}`} view={view} />
+          ))}
+        </>
       )}
       {!mine && m.interrupted && (
         <p className="mt-1 text-[10px] text-ink-2/70">{t('assistant.interrupted')}</p>
@@ -1167,13 +1278,23 @@ export function AssistantPage() {
       traces: { name: string; summary: string; ok: boolean; ms: number }[];
       recordIds: string[];
       docs: { title: string; chars: number }[];
+      toolViews?: import('@/lib/assistantTools').AssistantToolView[];
       webSources?: import('@/lib/webSearch').WebSearchSource[];
       chatRefs?: ChatRef[];
       pendingAction?: AssistantAction;
       pendingChoice?: PendingChoice;
       pendingChoiceSet?: PendingChoiceSet;
     } = { supported: false, contextText: '', traces: [], recordIds: [], docs: [] };
-    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText)) {
+    // 模型档案标记为不支持交互组件时跳过工具循环：只用预注入的上下文回答
+    // 规划档案要按「是否支持工具」来选，而不是只看主档案：
+    // 辅助档案才是规划器实际运行的档案（主档案只做回退）。
+    const isToolCapable = (candidate: LlmConfig | null | undefined): candidate is LlmConfig =>
+      !!candidate && candidate.capabilities?.tools !== false;
+    // 辅助档案优先；主档案仅在支持工具时作为回退；两者都不支持才跳过工具循环
+    const plannerCandidates = [auxCfg, cfg].filter(isToolCapable);
+    // 用户关掉「允许 AI 生成交互组件」时，同样降级为只输出文字与原生图表
+    const componentsEnabled = settings.assistantComponents !== false;
+    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText) && plannerCandidates.length > 0) {
       setToolNote(t('assistant.toolSearching'));
       const runPlanner = (plannerCfg: LlmConfig) => runAssistantTools({
         cfg: plannerCfg,
@@ -1192,11 +1313,10 @@ export function AssistantPage() {
         signal: controller.signal,
       });
       try {
-        const plannerCfg = auxCfg ?? cfg;
-        toolRun = await runPlanner(plannerCfg);
-        // 辅助档案不支持工具 / 调用失败时，回退主档案重试一次
-        if (!toolRun.supported && plannerCfg !== cfg && !controller.signal.aborted) {
-          toolRun = await runPlanner(cfg);
+        // 依次尝试支持工具的档案（辅助优先，主档案回退）
+        for (const plannerCfg of plannerCandidates) {
+          toolRun = await runPlanner(plannerCfg);
+          if (toolRun.supported || controller.signal.aborted) break;
         }
       } finally {
         setToolNote(null);
@@ -1210,6 +1330,7 @@ export function AssistantPage() {
         totalRecords: 0,
         docs: toolRun.docs,
         ...(toolRun.traces.length > 0 ? { toolCalls: toolRun.traces } : {}),
+        ...(toolRun.toolViews && toolRun.toolViews.length > 0 ? { toolViews: toolRun.toolViews } : {}),
         ...(toolRun.pendingChoice ? { pendingChoice: toolRun.pendingChoice } : {}),
         ...(toolRun.pendingChoiceSet ? { pendingChoiceSet: toolRun.pendingChoiceSet } : {}),
       };
@@ -1282,6 +1403,10 @@ export function AssistantPage() {
       docHit.text,
       [baseExtra, summaryPromptBlock(summary)].filter(Boolean).join('\n\n'),
       memoryHit.text,
+      // 模型档案标记为不支持交互组件时，用精简版视觉规范（只留原生图表）
+      cfg.capabilities?.genui === false || !componentsEnabled
+        ? ASSISTANT_VISUAL_GUIDE_PLAIN
+        : ASSISTANT_VISUAL_GUIDE,
     );
     let sys = buildSys(summaryText);
     let turns = summaryThrough >= 0 ? history.slice(summaryThrough + 1) : history;
@@ -1358,6 +1483,7 @@ export function AssistantPage() {
       ...(memoryHit.items.length > 0 ? { memoryIds: memoryHit.items.map((m) => m.id) } : {}),
       memoryQuery: memoryHit.query,
       ...(toolRun.traces.length > 0 ? { toolCalls: toolRun.traces } : {}),
+      ...(toolRun.toolViews && toolRun.toolViews.length > 0 ? { toolViews: toolRun.toolViews } : {}),
       ...(toolRun.chatRefs && toolRun.chatRefs.length > 0 ? { chatRefs: toolRun.chatRefs } : {}),
       ...(toolRun.pendingAction ? { pendingAction: toolRun.pendingAction } : {}),
     };
@@ -1384,10 +1510,15 @@ export function AssistantPage() {
       });
     };
     try {
+      // 结束原因：输出撞到 max_tokens 时回复不完整，末尾给用户一条提示
+      let truncated = false;
       const reply = await llmChatStreamMessages(cfg, turns, {
         feature: 'assistant',
         signal: controller.signal,
         system: sys,
+        onStopReason: (reason) => {
+          if (reason === 'length') truncated = true;
+        },
         onDelta: (acc) => {
           textAcc = acc;
           setStreamText(acc);
@@ -1476,11 +1607,17 @@ export function AssistantPage() {
           attachmentText,
           planSummary,
         ];
-        const claims = findUnverifiedClaims(finalReply, sources);
+        // 数字声明只在正文里找：genui 组件里的数值由模型自己写，
+        // 不参与校验，否则组件里的「120 Hz」会被误判成编造
+        const claimScope = protectGenuiBlocks(finalReply).text;
+        const claims = findUnverifiedClaims(claimScope, sources);
         if (claims.length > 0) {
           try {
             const repaired = await repairNumericAnswer(auxCfg ?? cfg, finalReply, claims, sources, controller.signal);
-            const remaining = repaired ? findUnverifiedClaims(repaired, sources) : claims;
+            // 复查同样只看正文（组件代码已被还原，但数值不参与校验）
+            const remaining = repaired
+              ? findUnverifiedClaims(protectGenuiBlocks(repaired).text, sources)
+              : claims;
             if (repaired && remaining.length < claims.length) {
               finalReply = remaining.length === 0
                 ? repaired
@@ -1497,6 +1634,10 @@ export function AssistantPage() {
             }
           }
         }
+      }
+      // 输出被 max_tokens 截断：明确提示内容不完整（围栏未闭合时组件也会缺半截）
+      if (truncated) {
+        finalReply = `${finalReply}\n\n> ${t('assistant.assistantTruncated')}`;
       }
       saveAssistantDraft(convId, {
         content: finalReply,
@@ -1584,6 +1725,28 @@ export function AssistantPage() {
     });
     void generate(conv.id, getChat(conv.id)?.messages ?? [], '');
   };
+
+  /**
+   * genui 动作桥：组件提议的动作 → 宿主校验 → 转成待确认操作。
+   *
+   * 组件不能直接改应用状态；这里把意图交给 createAssistantAction 重新校验
+   * （参数越界、记录不存在、AI 写入关闭等都会被拒），通过后写进消息上下文，
+   * 由现成的 ActionCard 让用户确认。
+   */
+  const onGenUiActionIntent = useCallback(async (messageIndex: number, intent: GenUiActionIntent) => {
+    if (!conv) return;
+    const latest = getChat(conv.id);
+    const target = latest?.messages[messageIndex];
+    if (!target) return;
+    const settings = useStore.getState().settings;
+    const records = await loadAllRecords();
+    const res = createAssistantAction(intent.kind, intent.args, { records, settings });
+    if (!res.action) {
+      toast.error(res.error ?? t('assistant.genuiActionUnknown'));
+      return;
+    }
+    patchMessageContext(conv.id, messageIndex, { pendingAction: res.action });
+  }, [conv]);
 
   /** 发送一条文本消息（文本输入、语音和命令共用） */
   const sendMessage = (raw: string, extraContext = '', attachments: ChatAttachment[] = []) => {
@@ -2638,6 +2801,8 @@ export function AssistantPage() {
                 onResolveChoice={resolveChoice}
                 onResolveChoiceSet={resolveChoiceSet}
                 onOpenChat={openChatAt}
+                onGenUiAction={onGenUiActionIntent}
+                componentsEnabled={settings.assistantComponents !== false}
                 allowMemory={conv?.privacy !== 'private'}
                 anchorIndex={i}
               />
