@@ -1283,11 +1283,16 @@ export function AssistantPage() {
       pendingChoice?: PendingChoice;
       pendingChoiceSet?: PendingChoiceSet;
     } = { supported: false, contextText: '', traces: [], recordIds: [], docs: [] };
-      // 模型档案标记为不支持交互组件时跳过工具循环：只用预注入的上下文回答
-    const toolsCapable = cfg.capabilities?.tools !== false;
+    // 模型档案标记为不支持交互组件时跳过工具循环：只用预注入的上下文回答
+    // 规划档案要按「是否支持工具」来选，而不是只看主档案：
+    // 辅助档案才是规划器实际运行的档案（主档案只做回退）。
+    const isToolCapable = (candidate: LlmConfig | null | undefined): candidate is LlmConfig =>
+      !!candidate && candidate.capabilities?.tools !== false;
+    // 辅助档案优先；主档案仅在支持工具时作为回退；两者都不支持才跳过工具循环
+    const plannerCandidates = [auxCfg, cfg].filter(isToolCapable);
     // 用户关掉「允许 AI 生成交互组件」时，同样降级为只输出文字与原生图表
     const componentsEnabled = settings.assistantComponents !== false;
-    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText) && toolsCapable) {
+    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText) && plannerCandidates.length > 0) {
       setToolNote(t('assistant.toolSearching'));
       const runPlanner = (plannerCfg: LlmConfig) => runAssistantTools({
         cfg: plannerCfg,
@@ -1306,11 +1311,10 @@ export function AssistantPage() {
         signal: controller.signal,
       });
       try {
-        const plannerCfg = auxCfg ?? cfg;
-        toolRun = await runPlanner(plannerCfg);
-        // 辅助档案不支持工具 / 调用失败时，回退主档案重试一次
-        if (!toolRun.supported && plannerCfg !== cfg && !controller.signal.aborted) {
-          toolRun = await runPlanner(cfg);
+        // 依次尝试支持工具的档案（辅助优先，主档案回退）
+        for (const plannerCfg of plannerCandidates) {
+          toolRun = await runPlanner(plannerCfg);
+          if (toolRun.supported || controller.signal.aborted) break;
         }
       } finally {
         setToolNote(null);
