@@ -22,6 +22,7 @@ import { HistoryPage } from '@/components/pages/HistoryPage';
 import { SettingsPage } from '@/components/pages/SettingsPage';
 import { AssistantPage } from '@/components/ai/AssistantPage';
 import { WidgetGallery } from '@/components/ai/WidgetGallery';
+import { GenUiLab } from '@/components/ai/GenUiLab';
 import { useStore } from '@/store/useStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { useSecurity } from '@/lib/security/hook';
@@ -468,6 +469,10 @@ function App() {
   // 组件样例库（仅开发构建）：?gallery=1 直接渲染各类组件，供视觉回归截图
   const galleryMode = import.meta.env.DEV
     && new URLSearchParams(window.location.search).get('gallery') === '1';
+  // 组件生命周期实验室（仅开发构建）：?lab=1 可自由改组件参数，供 e2e 覆盖
+  // 授权失效、离屏挂载这类「样例库里的静态组件测不到」的行为
+  const labMode = import.meta.env.DEV
+    && new URLSearchParams(window.location.search).get('lab') === '1';
 
   return (
     <LockGate>
@@ -491,6 +496,8 @@ function App() {
 
       {galleryMode ? (
         <WidgetGallery />
+      ) : labMode ? (
+        <GenUiLab />
       ) : aiWorkspace ? (
         <>
           <div inert={aiOverlayOpen || undefined} aria-hidden={aiOverlayOpen || undefined} className="contents">

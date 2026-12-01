@@ -538,6 +538,9 @@ export function GenUiBlock({
           key={retryKey}
           ref={iframeRef}
           title={t('assistant.genuiTitle')}
+          // 档位标记：静态预览（脚本已剥）与运行档（用户授权执行）。
+          // e2e 用它把「静态阶段的上报」和「运行后的上报」分开统计。
+          data-genui-tier={running ? 'live' : 'static'}
           sandbox="allow-scripts"
           // 权限策略：显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入。
           // sandbox 只管同源与导航，管不到设备 API；这条是第二层边界。
