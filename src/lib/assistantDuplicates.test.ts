@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { AnalysisRecord } from '@/types';
 import {
+  countDuplicatesInScope,
   duplicateRecordIds,
   findDuplicateGroups,
   isSameRecording,
@@ -9,7 +10,7 @@ import {
 } from './assistantDuplicates';
 
 /** 造一条记录：只填参与比较的字段 */
-function rec(id: string, createdAt: number, over: Partial<AnalysisRecord['stats']> = {}): AnalysisRecord {
+function rec(id: string, createdAt: number, over: Partial<AnalysisRecord['stats']> = {}, over2: Partial<AnalysisRecord> = {}): AnalysisRecord {
   return {
     id,
     createdAt,
@@ -39,7 +40,21 @@ function rec(id: string, createdAt: number, over: Partial<AnalysisRecord['stats'
       peakDb: -3,
       ...over,
     },
+    ...over2,
   };
+}
+
+/** 造一条带序列的记录：f0 用来做指纹 */
+function recWithSeries(id: string, createdAt: number, f0: number[]): AnalysisRecord {
+  const base = rec(id, createdAt);
+  base.series = {
+    t: f0.map((_, i) => i * 0.1),
+    f0,
+    rmsDb: f0.map(() => -20),
+    f1: f0.map(() => 500),
+    f2: f0.map(() => 1500),
+  };
+  return base;
 }
 
 describe('assistantDuplicates', () => {
@@ -104,5 +119,52 @@ describe('assistantDuplicates', () => {
     expect(resolveKeptRecordId(records, 'b')).toBe('a');
     // 不是重复记录时原样返回
     expect(resolveKeptRecordId([rec('x', 1)], 'x')).toBe('x');
+  });
+
+  it('测试模式不同的记录不算重复', () => {
+    const a = rec('a', 1000, {}, { mode: 'reading' });
+    const b = rec('b', 2000, {}, { mode: 'sustained' });
+    expect(isSameRecording(a, b)).toBe(false);
+    // 旧记录没有 mode 字段，按 reading 处理
+    const c = rec('c', 3000);
+    const d = rec('d', 4000, {}, { mode: 'reading' });
+    expect(isSameRecording(c, d)).toBe(true);
+  });
+
+  it('序列不同的两条记录不算重复（统计量一样也不行）', () => {
+    // 统计量完全相同，但序列不同 → 两次独立练习，不是同一份录音
+    const a = recWithSeries('a', 1000, [100, 110, 120, 130, 140, 150, 160, 170, 180, 190]);
+    const b = recWithSeries('b', 2000, [200, 210, 220, 230, 240, 250, 260, 270, 280, 290]);
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
+  it('序列相同的两条记录算重复', () => {
+    const a = recWithSeries('a', 1000, [100, 110, 120, 130, 140, 150, 160, 170, 180, 190]);
+    const b = recWithSeries('b', 2000, [100, 110, 120, 130, 140, 150, 160, 170, 180, 190]);
+    expect(isSameRecording(a, b)).toBe(true);
+  });
+
+  it('嗓音质量的差异能区分两次独立练习', () => {
+    // Jitter 差 1.2% —— 超过容差，两次不同的练习
+    const a = rec('a', 1000, { jitterPct: 1.0 });
+    const b = rec('b', 2000, { jitterPct: 2.2 });
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
+  it('统计落在范围内的重复记录数', () => {
+    const records = [
+      rec('a', 1000, {}, { mode: 'reading' }),
+      rec('b', 2000, {}, { mode: 'reading' }),
+      rec('c', 3000, {}, { mode: 'sustained' }),
+      rec('d', 4000, {}, { mode: 'sustained' }),
+    ];
+    const dupes = duplicateRecordIds(records);
+    // b 是 a 的副本，d 是 c 的副本
+    expect(dupes.has('b')).toBe(true);
+    expect(dupes.has('d')).toBe(true);
+    // 只数朗读范围内的：1 条
+    expect(countDuplicatesInScope(records, dupes, { mode: 'reading' })).toBe(1);
+    expect(countDuplicatesInScope(records, dupes, { mode: 'sustained' })).toBe(1);
+    expect(countDuplicatesInScope(records, dupes, {})).toBe(2);
   });
 });

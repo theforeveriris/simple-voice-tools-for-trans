@@ -25,7 +25,7 @@ import {
   type MdcMetric,
 } from './measurement';
 import { buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector } from './assistantCommandRuntime';
-import { duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
+import { countDuplicatesInScope, duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
 
 export type AssistantToolContext = {
   records: AnalysisRecord[];
@@ -511,18 +511,36 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   // 基线若本身是重复记录里的副本，要换算成保留的那条（否则基线值取不到）
   const baselineId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
   const baselineRecordId = baselineId ? resolveKeptRecordId(ctx.records, baselineId) : null;
+  // 基线不参与「重复排除」：它是用户明确钉的那一条，
+  // 排除后 baselineDelta 会算不出来（基线记录本身不在样本里）。
   const records = duplicateIds.size > 0
     ? ctx.records.filter((r) => !duplicateIds.has(r.id) || r.id === baselineRecordId)
     : ctx.records;
 
-  const options = { lastN, mode, from, to, compare, baselineRecordId };
+  const options = {
+    lastN,
+    mode,
+    from,
+    to,
+    compare,
+    baselineRecordId,
+  };
   const result = computeTrend(records, metric, options);
   let text = formatTrendText(result, options);
   if (compare === 'baseline' && !baselineRecordId) {
     text += '\n未设置基线记录，无法比较基线；可先在分析页把某条记录设为基线。';
   }
+  // 只说「本次样本里排除了几条」——历史里的重复可能落在筛选范围之外，
+  // 说「排除了 N 条」容易被理解成「这 N 条本来要算进来」。
   if (duplicateIds.size > 0) {
-    text += `\n已排除 ${duplicateIds.size} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
+    const fromTs = from ? Date.parse(`${from}T00:00:00`) : null;
+    const toTs = to ? Date.parse(`${to}T23:59:59.999`) : null;
+    const inScope = countDuplicatesInScope(ctx.records, duplicateIds, {
+      mode,
+      from: Number.isFinite(fromTs) ? fromTs : null,
+      to: Number.isFinite(toTs) ? toTs : null,
+    });
+    text += `\n已排除 ${inScope} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
       + '用户明确要求按全部记录计算时，加上 includeDuplicates=true。';
   } else if (includeDuplicates) {
     text += '\n已按用户要求包含全部记录（默认会排除重复记录）。';

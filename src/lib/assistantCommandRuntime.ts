@@ -7,7 +7,7 @@
 import type { AnalysisRecord } from '@/types';
 import type { LlmToolSpec } from '@/lib/llm';
 import { resolveRecordSelectors } from './assistantCommands';
-import { duplicateRecordIds } from './assistantDuplicates';
+import { countDuplicatesInScope, duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
 
 export interface AssistantCommandReport {
   title: string;
@@ -196,7 +196,12 @@ export function buildStatsReport(
   const pool = duplicateIds.size > 0
     ? records.filter((r) => !duplicateIds.has(r.id))
     : records;
-  const resolved = resolveRecordSelectors(selectors, pool, baselineRecordId ?? undefined);
+  // 基线若钉在一条重复副本上，换算成保留的那条——
+  // 否则 pool 里找不到它，「baseline」选择器会返回空。
+  const baselineInPool = baselineRecordId && !includeDuplicates
+    ? resolveKeptRecordId(records, baselineRecordId)
+    : baselineRecordId;
+  const resolved = resolveRecordSelectors(selectors, pool, baselineInPool ?? undefined);
   const matched = mode
     ? resolved.filter((r) => (r.mode ?? 'reading') === mode)
     : resolved;
@@ -226,6 +231,9 @@ export function buildStatsReport(
     out[mode] = (out[mode] ?? 0) + 1;
     return out;
   }, {});
+  // 只统计「落在本次筛选范围内」的重复记录：历史里的重复可能都在别的模式
+  // 或别的日期段里，报成「本次排除了 N 条」会让人误解。
+  const excludedInScope = countDuplicatesInScope(records, duplicateIds, { mode });
   const modeLine = Object.entries(modeCounts)
     .map(([mode, n]) => `${MODE_LABEL[mode] ?? mode} ${n}`)
     .join(' · ');
@@ -243,8 +251,8 @@ export function buildStatsReport(
       : '靶标命中：无靶标数据',
     `总时长 ${durationText(totalSec)} · 平均 ${durationText(totalSec / count)}`,
     ...(modeLine ? [`模式：${modeLine}`] : []),
-    ...(duplicateIds.size > 0
-      ? [`已排除 ${duplicateIds.size} 条重复记录（同一份录音的副本，默认不参与统计）`]
+    ...(excludedInScope > 0
+      ? [`已排除 ${excludedInScope} 条重复记录（同一份录音的副本，默认不参与统计）`]
       : []),
   ];
 

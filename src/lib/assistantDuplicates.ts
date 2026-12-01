@@ -10,12 +10,13 @@
  * 但这是「默认」而不是「禁止」——用户明确要求时应该能用上它们
  * （例如想看「按所有记录算」的效果），所以这里提供开关。
  *
- * 判定「重复」的口径：
- * - 音频指纹一致（同一段录音被存了两遍），或
- * - 时长与关键统计量在容差内完全一致（无音频时的兜底）。
- *
+ * 判定「重复」的口径：时长 + 关键统计量在容差内一致。
  * 刻意不用「创建时间接近」当判据：同一时间录两次是合法的练习，
  * 只有数据一致才说明是同一份数据。
+ *
+ * 关于容差：统计量是量化过的（音高按半音、音域按 dB、时长按 0.1s 存），
+ * 所以两次「同一份录音」的读数会有微小差别——判据必须比量化步长宽，
+ * 又要比「两次独立练习的差别」窄。
  */
 import type { AnalysisRecord } from '@/types';
 
@@ -27,57 +28,134 @@ export interface DuplicateGroup {
   keepId: string;
 }
 
-/** 统计量比较的相对容差（1%） */
-const STAT_TOLERANCE = 0.01;
+/**
+ * 相对容差：1%。
+ *
+ * 量化步长参考：音高按半音存（120 Hz 处约 7 Hz ≈ 6%），音域按 dB 存（1 dB ≈ 8%），
+ * 时长按 0.1 s 存。所以 1% 的相对容差比量化步长细得多——必须另设绝对容差。
+ */
+const STAT_REL_TOLERANCE = 0.01;
 
-/** 指纹比较的绝对容差（Hz / dB） */
-const STAT_ABS_TOLERANCE = 0.5;
+/**
+ * 绝对容差（按字段区分）。
+ *
+ * 量化步长决定下限：音高以 Hz 存，半音步长在 100 Hz 处约 6 Hz；
+ * 音域类指标以 dB 存，步长 1 dB；CPPS 之类以 dB 存，步长也是 1。
+ * 上限则要窄于「两次独立练习」的典型差别（约 2% / 0.5 dB）。
+ */
+const F0_TOLERANCE = 6;      // Hz
+const DB_TOLERANCE = 0.6;    // dB
+const PCT_TOLERANCE = 0.6;   // %
 
-/** 时长比较的绝对容差（秒） */
-const DURATION_TOLERANCE = 0.2;
+/** 时长比较的绝对容差（秒）：比存储步长（0.1s）宽一点 */
+const DURATION_TOLERANCE = 0.15;
 
 /** 取参与比较的数值字段：非有限值按 null 处理 */
 function num(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-/** 两个数值在容差内相等（null 与 null 视为相等） */
+/**
+ * 两个数值在容差内相等。
+ *
+ * null 与 null 视为相等（这一项两边都没有数据，不构成差别）。
+ * 一个有值一个没有 → 不等（那确实是一个差别）。
+ */
 function near(a: number | null, b: number | null, tolerance: number): boolean {
   if (a == null && b == null) return true;
   if (a == null || b == null) return false;
   const diff = Math.abs(a - b);
   const scale = Math.max(Math.abs(a), Math.abs(b), 1);
-  return diff <= tolerance || diff / scale <= STAT_TOLERANCE;
+  return diff <= tolerance || diff / scale <= STAT_REL_TOLERANCE;
 }
 
 /**
  * 两条记录是否指向同一份录音。
  *
- * 先比音频指纹（没有就跳过），再比时长与关键统计量。
+ * 关键统计量里任何一个超出容差 → 不是同一份。
+ * 只要「有值」的字段全部一致就判为重复；缺失的字段不参与判断
+ * （旧记录可能没有嗓音质量指标）。
  */
 export function isSameRecording(a: AnalysisRecord, b: AnalysisRecord): boolean {
   if (a.id === b.id) return false;
+  // 测试模式不同 → 不是同一份（朗读与长音的统计口径本来就不可比）
+  if (modeOf(a) !== modeOf(b)) return false;
+  // 序列是决定性证据：两边都有序列且不一致 → 一定不是同一份录音。
+  // （两次不同的练习可能得到完全一样的统计数字，序列不会。）
+  const fpA = seriesFingerprint(a);
+  const fpB = seriesFingerprint(b);
+  if (fpA != null && fpB != null && fpA !== fpB) return false;
   // 时长：差异过大肯定不是同一段
   const durA = a.stats.durationSec || a.durationSec || 0;
   const durB = b.stats.durationSec || b.durationSec || 0;
   if (Math.abs(durA - durB) > DURATION_TOLERANCE) return false;
-  // 关键统计量：任一显著不同就不是同一份
-  const pairs: [number | null | undefined, number | null | undefined][] = [
+  // 音高类（Hz）
+  const hzPairs: [number | null | undefined, number | null | undefined][] = [
     [a.stats.medianF0, b.stats.medianF0],
     [a.stats.avgF0, b.stats.avgF0],
     [a.stats.p10F0, b.stats.p10F0],
     [a.stats.p90F0, b.stats.p90F0],
     [a.stats.avgF1, b.stats.avgF1],
     [a.stats.avgF2, b.stats.avgF2],
+  ];
+  for (const [x, y] of hzPairs) {
+    if (!near(num(x), num(y), F0_TOLERANCE)) return false;
+  }
+  // dB 类
+  const dbPairs: [number | null | undefined, number | null | undefined][] = [
     [a.stats.jitterPct, b.stats.jitterPct],
     [a.stats.shimmerPct, b.stats.shimmerPct],
     [a.stats.hnrDb, b.stats.hnrDb],
     [a.stats.cppsDb, b.stats.cppsDb],
   ];
-  for (const [x, y] of pairs) {
-    if (!near(num(x), num(y), STAT_ABS_TOLERANCE)) return false;
+  for (const [x, y] of dbPairs) {
+    if (!near(num(x), num(y), DB_TOLERANCE)) return false;
   }
+  // 百分比类
+  if (!near(num(a.stats.inTargetPct), num(b.stats.inTargetPct), PCT_TOLERANCE)) return false;
   return true;
+}
+
+/** 比较用的「桶」：把记录映射到一组离散键，桶内才可能是重复 */
+function bucketKey(record: AnalysisRecord): string {
+  const dur = Math.round((record.stats.durationSec || record.durationSec || 0) * 10);
+  const f0 = Math.round((record.stats.medianF0 || 0) / 5);
+  return `${dur}:${f0}`;
+}
+
+/**
+ * 记录的测试模式；旧记录没有该字段，按统计口径算作 reading
+ * （与 buildStatsReport 的模式过滤保持一致）。
+ */
+function modeOf(record: AnalysisRecord): string {
+  return record.mode ?? 'reading';
+}
+
+/**
+ * 序列指纹：取若干个采样点的音高与音量，拼成一个短字符串。
+ *
+ * 统计量是量化过的，两次**不同的**练习可能得到完全一样的统计数字
+ * （例如都在 120–220 Hz 的目标区间里录到同样的中位数）。序列本身不会——
+ * 同一段录音存两遍，序列逐点相同；两次独立练习，序列必然不同。
+ *
+ * 所以序列是判定的**决定性证据**：两边都有序列且不一致 → 一定不是同一份。
+ */
+function seriesFingerprint(record: AnalysisRecord): string | null {
+  const f0 = record.series?.f0;
+  if (!Array.isArray(f0) || f0.length < 8) return null;
+  const db = record.series?.rmsDb;
+  const parts: string[] = [];
+  // 取 8 个采样点（均匀分布），够区分不同录音又不至于太慢
+  for (let k = 0; k < 8; k += 1) {
+    const i = Math.floor((k * (f0.length - 1)) / 7);
+    const pitch = f0[i];
+    const level = Array.isArray(db) ? db[i] : null;
+    parts.push(
+      `${typeof pitch === 'number' ? Math.round(pitch) : 'x'}`
+      + `:${typeof level === 'number' ? Math.round(level) : 'x'}`,
+    );
+  }
+  return parts.join(',');
 }
 
 /**
@@ -85,27 +163,39 @@ export function isSameRecording(a: AnalysisRecord, b: AnalysisRecord): boolean {
  *
  * 同一份录音可能存了三遍——它们会落进同一个分组（按「与组内第一条相同」
  * 判定），不会分裂成多个组。
+ *
+ * 先按桶分组再逐桶比较：不同桶的记录不可能是同一份，省掉 O(n²) 的全量比较。
  */
 export function findDuplicateGroups(records: AnalysisRecord[]): DuplicateGroup[] {
   const sorted = [...records].sort((a, b) => a.createdAt - b.createdAt);
-  const groups: DuplicateGroup[] = [];
-  const used = new Set<string>();
+  const buckets = new Map<string, AnalysisRecord[]>();
+  for (const record of sorted) {
+    const key = bucketKey(record);
+    const list = buckets.get(key) ?? [];
+    list.push(record);
+    buckets.set(key, list);
+  }
 
-  for (let i = 0; i < sorted.length; i += 1) {
-    const first = sorted[i];
-    if (used.has(first.id)) continue;
-    const ids = [first.id];
-    for (let j = i + 1; j < sorted.length; j += 1) {
-      const other = sorted[j];
-      if (used.has(other.id)) continue;
-      if (isSameRecording(first, other)) {
-        ids.push(other.id);
-        used.add(other.id);
+  const groups: DuplicateGroup[] = [];
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    const used = new Set<string>();
+    for (let i = 0; i < list.length; i += 1) {
+      const first = list[i];
+      if (used.has(first.id)) continue;
+      const ids = [first.id];
+      for (let j = i + 1; j < list.length; j += 1) {
+        const other = list[j];
+        if (used.has(other.id)) continue;
+        if (isSameRecording(first, other)) {
+          ids.push(other.id);
+          used.add(other.id);
+        }
       }
-    }
-    if (ids.length > 1) {
-      used.add(first.id);
-      groups.push({ ids, keepId: first.id });
+      if (ids.length > 1) {
+        used.add(first.id);
+        groups.push({ ids, keepId: first.id });
+      }
     }
   }
   return groups;
@@ -148,4 +238,22 @@ export function resolveKeptRecordId(records: AnalysisRecord[], id: string): stri
     if (group.ids.includes(id)) return group.keepId;
   }
   return id;
+}
+
+/** 统计「落在筛选范围内」的重复记录数 */
+export function countDuplicatesInScope(
+  records: AnalysisRecord[],
+  duplicateIds: Set<string>,
+  scope: { mode?: string | null; from?: number | null; to?: number | null },
+): number {
+  let count = 0;
+  for (const id of duplicateIds) {
+    const record = records.find((r) => r.id === id);
+    if (!record) continue;
+    if (scope.mode && modeOf(record) !== scope.mode) continue;
+    if (scope.from != null && record.createdAt < scope.from) continue;
+    if (scope.to != null && record.createdAt > scope.to) continue;
+    count += 1;
+  }
+  return count;
 }
