@@ -3,7 +3,7 @@
  *
  * 沙箱里的组件不能直接改应用状态，但可以「提议」一个动作：
  * iframe 通过 postMessage 提交意图，宿主校验后转成受控的 AssistantAction，
- * 复用现��的 ActionCard 确认流程——用户点确认后才真正执行。
+ * 复用现有的 ActionCard 确认流程——用户点确认后才真正执行。
  *
  * 白名单：只有 setTarget / setBaseline / open 三种，且参数由宿主重新校验。
  * iframe 拿不到存储，也不能绕过确认流程。
