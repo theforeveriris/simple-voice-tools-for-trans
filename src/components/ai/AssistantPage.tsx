@@ -240,7 +240,7 @@ function toolPlannerSystem(
     '规则：需要用户的具体录音数据或官方文档时先查询；不要凭空编造记录 id、日期或指标；不要回答用户的问题，也不要解释。',
     '趋势、均值、中位数、波动、靶标命中率、本周 vs 上周、与基线比较，必须调用 get_trends；不要心算这些数字。',
     '需要一组记录的汇总（条数、平均 / 中位 F0、P10–P90、靶标命中率、总时长、模式分布）时调用 get_stats；即使用户没有说「统计」二字，也不要只凭上下文里的零散记录心算。',
-    '重复记录（同一份录音的副本）默认已被工具排除——算两次会把均值与斜率算歪。如果用户明确要求「按全部记录算 / 把重复的也算进去」，给 get_trends / get_stats 传 includeDuplicates=true，并说明这样算出来的数字与默认口径不同。',
+    '重复记录（同一份录音的副本）默认已被工具排除——算两次会把均值与斜率算歪。如果用户明确要求「按全部记录算 / 把重复的也算进去」，给 get_trends / get_stats / query_records 传 includeDuplicates=true，并说明这样算出来的数字与默认口径不同。',
     '需要确认当前对话固定了哪些记录、当前页面、基线、记忆 / 隐私状态时调用 get_context；用户问「你现在知道什么 / 引用了哪些记录」时必须调用。',
     '需要固定 / 取消固定记录、打开页面，或希望用统一的 / 命令能力时调用 run_command（command=stats/context/attach/detach/open，args 传参数）；web_search 是独立工具，直接调用 web_search，不要包进 run_command；不要回答「没有斜杠命令工具」。',
     ...(webSearchReady

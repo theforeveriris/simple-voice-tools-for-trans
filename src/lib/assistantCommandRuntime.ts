@@ -193,8 +193,16 @@ export function buildStatsReport(
   const duplicateIds = includeDuplicates
     ? new Set<string>()
     : duplicateRecordIds(records);
+  // 明确点名了 id 的选择器要能找到那条记录——即使它恰好是条重复副本
+  // （用户点名要看的记录不该被悄悄换掉或消失）。
+  const explicitlyNamed = new Set<string>();
+  for (const selector of selectors) {
+    const raw = selector.trim();
+    if (raw.startsWith('id:')) explicitlyNamed.add(raw.slice(3));
+    else if (records.some((r) => r.id === raw)) explicitlyNamed.add(raw);
+  }
   const pool = duplicateIds.size > 0
-    ? records.filter((r) => !duplicateIds.has(r.id))
+    ? records.filter((r) => !duplicateIds.has(r.id) || explicitlyNamed.has(r.id))
     : records;
   // 基线若钉在一条重复副本上，换算成保留的那条——
   // 否则 pool 里找不到它，「baseline」选择器会返回空。

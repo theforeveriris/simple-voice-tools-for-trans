@@ -207,6 +207,26 @@ describe('runAssistantDataTool', () => {
     expect(out!.text).toContain('已排除 1 条重复记录');
   });
 
+  it('excludes duplicate records from the record list by default', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('query_records', { limit: 10 }, dupCtx);
+    expect(out!.summary).toBe('查询记录：3 条');
+    expect(out!.text).toContain('另有 1 条重复记录未列出');
+
+    const withDupes = await runAssistantDataTool(
+      'query_records',
+      { limit: 10, includeDuplicates: true },
+      dupCtx,
+    );
+    expect(withDupes!.summary).toBe('查询记录：4 条');
+  });
+
   it('reads pinned and page context through get_context', async () => {
     const out = await runAssistantDataTool('get_context', {}, {
       ...ctx,

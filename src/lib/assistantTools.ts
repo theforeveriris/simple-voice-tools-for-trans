@@ -105,6 +105,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
           maximum: MAX_QUERY,
           description: `最多返回几条，默认 8（上限 ${MAX_QUERY}）`,
         },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也列出来。默认 false；只有用户明确要求「把重复的也算进去」时才设为 true',
+        },
       },
       required: [],
     },
@@ -346,7 +351,13 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
   const mode = args.mode === 'reading' || args.mode === 'sustained' || args.mode === 'glide' ? args.mode : null;
   const limitRaw = typeof args.limit === 'number' ? Math.round(args.limit) : 8;
   const limit = Math.min(MAX_QUERY, Math.max(1, limitRaw));
+  // 重复记录默认不列出来（同一份录音的副本）。用户明确要求时可以带上。
+  const includeDuplicates = args.includeDuplicates === true;
+  const duplicateIds = includeDuplicates
+    ? new Set<string>()
+    : duplicateRecordIds(ctx.records);
   const matched = ctx.records
+    .filter((r) => !duplicateIds.has(r.id))
     .filter((r) => (from == null || r.createdAt >= from) && (to == null || r.createdAt <= to))
     .filter((r) => !mode || r.mode === mode)
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -359,6 +370,9 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     ...shown.map(summaryLine),
   ];
   if (matched.length > shown.length) lines.push(`（还有 ${matched.length - shown.length} 条未显示，可缩小时间范围）`);
+  if (duplicateIds.size > 0) {
+    lines.push(`（另有 ${duplicateIds.size} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
+  }
   return {
     text: lines.join('\n'),
     summary: `查询记录：${matched.length} 条`,
