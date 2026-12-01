@@ -21,6 +21,7 @@ import { AnalysisPage } from '@/components/pages/AnalysisPage';
 import { HistoryPage } from '@/components/pages/HistoryPage';
 import { SettingsPage } from '@/components/pages/SettingsPage';
 import { AssistantPage } from '@/components/ai/AssistantPage';
+import { WidgetGallery } from '@/components/ai/WidgetGallery';
 import { useStore } from '@/store/useStore';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { useSecurity } from '@/lib/security/hook';
@@ -464,6 +465,10 @@ function App() {
     };
   }, []);
 
+  // 组件样例库（仅开发构建）：?gallery=1 直接渲染各类组件，供视觉回归截图
+  const galleryMode = import.meta.env.DEV
+    && new URLSearchParams(window.location.search).get('gallery') === '1';
+
   return (
     <LockGate>
       <div className="app-root min-h-dvh bg-surface text-ink">
@@ -484,7 +489,9 @@ function App() {
           z 高于启动页 / 底部导航，避免与启动动画叠加闪动 */}
       <OnboardingSheet />
 
-      {aiWorkspace ? (
+      {galleryMode ? (
+        <WidgetGallery />
+      ) : aiWorkspace ? (
         <>
           <div inert={aiOverlayOpen || undefined} aria-hidden={aiOverlayOpen || undefined} className="contents">
             <AssistantPage />

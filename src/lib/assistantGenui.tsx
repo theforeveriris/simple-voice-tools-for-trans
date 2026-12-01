@@ -265,11 +265,14 @@ export function GenUiBlock({
   html,
   live = false,
   onActionIntent,
+  lazy = true,
 }: {
   html: string;
   live?: boolean;
   /** 组件提议的动作：宿主校验后转成待确认操作 */
   onActionIntent?: (intent: GenUiActionIntent) => void;
+  /** 是否懒挂载（进入视口才创建 iframe）；样例库等测试场景传 false */
+  lazy?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
@@ -291,6 +294,11 @@ export function GenUiBlock({
   ].join('|'));
 
   useEffect(() => {
+    if (!lazy) {
+      // 立即挂载（样例库 / 测试）：用 rAF 避开 effect 内同步 setState
+      const raf = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(raf);
+    }
     const holder = holderRef.current;
     if (!holder) return;
     if (typeof IntersectionObserver === 'undefined') {
@@ -306,7 +314,7 @@ export function GenUiBlock({
     );
     observer.observe(holder);
     return () => observer.disconnect();
-  }, []);
+  }, [lazy]);
 
   /** 把当前主题的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢） */
   const pushTheme = useCallback(() => {
