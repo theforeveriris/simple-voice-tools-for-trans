@@ -251,8 +251,29 @@ function toolPlannerSystem(
   ].join('\n');
 }
 
+/**
+ * 精简版视觉规范：模型档案标记为「不支持交互组件」时使用。
+ * 只保留原生图表的语法，去掉 widget / genui 的整段说明。
+ */
+const ASSISTANT_VISUAL_GUIDE_PLAIN = [
+  '【引用记录图表】',
+  '- 单条记录：![一句说明](record://<记录id>/<kind>)；kind 只能是 pitch（音高）/ formant（F1/F2）/ energy（能量）/ vowel（元音散点）。',
+  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 可选 f0 / f1 / f2 / mpt / cpps / jitter / shimmer / hnr / inTarget / duration；n 取 2–20，默认 8。',
+  '- 两条对比：![一句说明](compare://<idA>,<idB>/<kind>)；kind 只能是 pitch / formant / energy。',
+  '- 记录 id 必须来自下方历史清单的「id」字段或【本轮工具查询结果】；没有可用记录时如实说明并请用户提供 id，绝不编造。',
+  '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张；说明文字要写「看什么」。',
+  '- 不要输出 HTML、代码块或自造组件；当前模型不生成交互组件。',
+].join('\n');
+
 /** 助手系统提示词：定位与边界 + 历史记录使用规则 + 内置文档摘录 + 长期记忆，按界面语言回答 */
-function systemPrompt(profile: string, history: string, docs = '', extra = '', memory = ''): string {
+function systemPrompt(
+  profile: string,
+  history: string,
+  docs = '',
+  extra = '',
+  memory = '',
+  visualGuide: string = ASSISTANT_VISUAL_GUIDE,
+): string {
   return [
     '你是 Simple Voice Tool for Trans 内置的 AI 助手——一个严肃的嗓音测量、分析与训练追踪工具。',
     '不要使用 emoji 或颜文字；用文字、Markdown、图表和交互组件表达。',
@@ -263,7 +284,7 @@ function systemPrompt(profile: string, history: string, docs = '', extra = '', m
     '记录里的底噪、麦克风、录音小时是自动采集的环境元数据：可用于解释数据可比性与可信度，缺失时不要假设，也不要据此做医学判断。',
     '如果工具结果显示「数据质量偏低 / 低」：先说明这次录音的可信度，建议在安静环境重录；不要把与测量波动相当的变化说成进步或退化。',
     '回复支持 Markdown：可用 **粗体**、*斜体*、`行内代码`、有序/无序列表、表格（| 列 | 列 |）、> 引用与 ## 小标题，让长回答结构清晰；除 genui 组件外不要输出代码块。',
-    ASSISTANT_VISUAL_GUIDE,
+    visualGuide,
     profile,
     memory,
     '如果用户要求你记住某事，或用户陈述了值得长期保留的偏好、要求或注意事项，用一句自包含的话复述要点；也可以请对方点消息下方的「记住」手动确认。系统会在回答后自动判断是否保存长期记忆；你没有直接写入记忆的工具，不要声称你已经记住。',
@@ -1238,7 +1259,9 @@ export function AssistantPage() {
       pendingChoice?: PendingChoice;
       pendingChoiceSet?: PendingChoiceSet;
     } = { supported: false, contextText: '', traces: [], recordIds: [], docs: [] };
-    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText)) {
+    // 模型档案标记为不支持工具时跳过工具循环：只用预注入的上下文回答
+    const toolsCapable = cfg.capabilities?.tools !== false;
+    if (lastUserMsg && !privateChat && !isSmallTalk(lastUserText) && toolsCapable) {
       setToolNote(t('assistant.toolSearching'));
       const runPlanner = (plannerCfg: LlmConfig) => runAssistantTools({
         cfg: plannerCfg,
@@ -1348,6 +1371,8 @@ export function AssistantPage() {
       docHit.text,
       [baseExtra, summaryPromptBlock(summary)].filter(Boolean).join('\n\n'),
       memoryHit.text,
+      // 模型档案标记为不支持交互组件时，用精简版视觉规范（只留原生图表）
+      cfg.capabilities?.genui === false ? ASSISTANT_VISUAL_GUIDE_PLAIN : ASSISTANT_VISUAL_GUIDE,
     );
     let sys = buildSys(summaryText);
     let turns = summaryThrough >= 0 ? history.slice(summaryThrough + 1) : history;

@@ -22,6 +22,8 @@ export interface LlmConfig {
   stream?: boolean;
   /** 上下文窗口（tokens）：AI 助手据此注入历史并裁剪对话 */
   contextTokens?: number;
+  /** 模型能力标记：关掉 genui / tools 后助手自动降级 */
+  capabilities?: { genui?: boolean; tools?: boolean };
 }
 
 /** 从设置/表单解析配置；三项任一为空返回 null（调用方提示先补全） */

@@ -168,6 +168,9 @@ function ProfileSheet({
     profile?.contextTokens ?? DEFAULT_CONTEXT_TOKENS,
   ));
   const [stream, setStream] = useState(profile?.stream !== false);
+  // 模型能力标记：默认都支持；关掉后助手自动降级（不生成组件 / 不调工具）
+  const [capGenui, setCapGenui] = useState(profile?.capabilities?.genui !== false);
+  const [capTools, setCapTools] = useState(profile?.capabilities?.tools !== false);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [delArmed, setDelArmed] = useState(false);
@@ -208,6 +211,7 @@ function ProfileSheet({
     protocol,
     stream,
     contextTokens: Math.max(1024, Math.min(effectiveContext, MAX_CONTEXT_TOKENS)),
+    capabilities: { genui: capGenui, tools: capTools },
   });
 
   const onTest = () => {
@@ -488,6 +492,14 @@ function ProfileSheet({
           <div className="flex items-center justify-between gap-3">
             <InfoTip label={t('settings.llmStream')} text={t('settings.llmStreamDesc')} />
             <Switch checked={stream} onCheckedChange={setStream} />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <InfoTip label={t('settings.llmCapGenui')} text={t('settings.llmCapGenuiDesc')} />
+            <Switch checked={capGenui} onCheckedChange={setCapGenui} />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <InfoTip label={t('settings.llmCapTools')} text={t('settings.llmCapToolsDesc')} />
+            <Switch checked={capTools} onCheckedChange={setCapTools} />
           </div>
           <button
             onClick={onTest}

@@ -26,6 +26,20 @@ export interface LlmProfile {
   stream: boolean;
   /** 上下文窗口 tokens（AI 助手注入历史与裁剪对话的依据） */
   contextTokens: number;
+  /**
+   * 模型能力标记（可选，默认按「支持」处理）：
+   * - genui：能否稳定输出结构化交互组件；关掉后只输出 Markdown + 原生图表
+   * - tools：是否支持 tool calling；关掉后助手只用预注入上下文
+   */
+  capabilities?: LlmCapabilities;
+}
+
+/** 模型能力标记 */
+export interface LlmCapabilities {
+  /** 生成交互组件（widget / genui） */
+  genui?: boolean;
+  /** 支持工具调用（function calling） */
+  tools?: boolean;
 }
 
 /** 上下文长度默认值：未配置 / 非法值时的兜底 */
@@ -73,6 +87,11 @@ function normalizeProfile(
     contextTokens: typeof p.contextTokens === 'number' && p.contextTokens >= 1024
       ? Math.min(p.contextTokens, MAX_CONTEXT_TOKENS)
       : DEFAULT_CONTEXT_TOKENS,
+    // 能力标记缺省视为「支持」：老档案不该因为新增字段而退化
+    capabilities: {
+      genui: p.capabilities?.genui !== false,
+      tools: p.capabilities?.tools !== false,
+    },
   };
 }
 
@@ -201,6 +220,7 @@ export function activeLlmConfigFrom(
     protocol: p.protocol,
     stream: p.stream,
     contextTokens: p.contextTokens,
+    ...(p.capabilities ? { capabilities: p.capabilities } : {}),
   };
 }
 
