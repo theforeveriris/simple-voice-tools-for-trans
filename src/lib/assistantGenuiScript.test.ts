@@ -39,6 +39,49 @@ describe('stripGenUiScripts', () => {
     expect(out).not.toContain('onerror');
     expect(out).toContain('src="x"');
   });
+
+  it('嵌套的 script 标签不会拼出新的脚本标签', () => {
+    // 逐个标签正则匹配时，前半段被当普通文本、后半段才被匹配，
+    // 拼回来就是一个完整的 <script> 并被执行。
+    // 词法扫描保证输出里不可能再出现 script 标签（剩余文本是惰性的）。
+    const out = stripGenUiScripts('<scr<script>ipt>alert(1)</scr<script>ipt>');
+    expect(out).not.toMatch(/<script/i);
+    // 也不该留下任何能执行的事件处理器
+    expect(out).not.toMatch(/\son[a-z]+\s*=/i);
+  });
+
+  it('嵌套变体同样不产生脚本标签', () => {
+    for (const html of [
+      '<scr<script>ipt>alert(1)</scr<script>ipt>',
+      '<<script>script>alert(1)<</script>/script>',
+      '<scr</script>ipt>alert(1)</scr</script>ipt>',
+    ]) {
+      expect(stripGenUiScripts(html)).not.toMatch(/<script[^>]*>[^<]*alert/i);
+    }
+  });
+
+  it('丢掉 iframe / object / embed 等嵌入标签', () => {
+    expect(stripGenUiScripts('<iframe src="https://x"></iframe>ok')).not.toContain('iframe');
+    expect(stripGenUiScripts('<object data="x"></object>ok')).not.toContain('object');
+    expect(stripGenUiScripts('<embed src="x">ok')).not.toContain('embed');
+  });
+
+  it('丢掉 javascript: 协议的链接', () => {
+    const out = stripGenUiScripts('<a href="javascript:alert(1)">x</a>');
+    expect(out).not.toContain('javascript:');
+  });
+
+  it('保留 http(s) 链接与锚点', () => {
+    expect(stripGenUiScripts('<a href="https://example.com">x</a>')).toContain('https://example.com');
+    expect(stripGenUiScripts('<a href="#top">x</a>')).toContain('#top');
+  });
+
+  it('保留普通标签与文本', () => {
+    const out = stripGenUiScripts('<div class="a"><p>hello <b>world</b></p></div>');
+    expect(out).toContain('class="a"');
+    expect(out).toContain('hello');
+    expect(out).toContain('<b>world</b>');
+  });
 });
 
 describe('neutralizeInfiniteLoops', () => {

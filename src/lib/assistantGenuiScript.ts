@@ -11,21 +11,210 @@
  * 这里在注入前把明显的无限循环改写成有界循环（保留可观察的行为）。
  */
 
+/** 危险标签：整块丢弃（脚本、框架嵌入、外链资源） */
+const DANGEROUS_TAGS = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'base', 'form', 'link', 'meta']);
+
+/** 危险属性：事件处理器与外链加载 */
+const EVENT_ATTR = /^on[a-z]+$/i;
+const URL_ATTR = /^(?:src|href|action|formaction|data|poster|background|srcset|xlink:href)$/i;
+
 /**
- * 剥掉组件里的脚本：`<script>` 块与行内事件属性（on + 事件名 = "…"）。
+ * 按 HTML 词法逐段扫描，丢弃危险标签与其内容、危险属性。
  *
- * 事件属性必须紧跟在标签名或空白之后才算「属性」：HTML 里
- * `<svg/onload="x">` 与 `<img src="x"onerror="y">` 都合法，
- * 直接按 `\son[a-z]+=` 匹配会漏掉这两种——事件处理器因此会在
- * 静态档里存活并执行。这里要求 on* 前面是空白、引号或标签边界。
+ * 为什么不能用正则：`<scr<script>ipt>alert(1)</scr<script>ipt>` 这类嵌套
+ * 写法，逐个标签正则匹配时前半段被当普通文本、后半段才被匹配，
+ * 拼回来就是一个完整的 `<script>` 标签并被执行。
+ * 只有按「标签边界」扫描才能保证不产生新的标签。
  */
 export function stripGenUiScripts(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<script\b[^>]*\/?>/gi, '')
-    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*"[^"]*"/gi, '')
-    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*'[^']*'/gi, '')
-    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*[^\s>]+/gi, '');
+  let out = '';
+  let i = 0;
+  const len = html.length;
+
+  while (i < len) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, lt);
+
+    // 注释 / CDATA / doctype：整段跳过（不参与标签构造）
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      const stop = end < 0 ? len : end + 3;
+      out += html.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const end = html.indexOf('>', lt);
+      const stop = end < 0 ? len : end + 1;
+      out += html.slice(lt, stop);
+      i = stop;
+      continue;
+    }
+
+    // 标签名
+    const nameMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)/.exec(html.slice(lt));
+    if (!nameMatch) {
+      // 不是标签（普通文本里的 '<'）：原样输出
+      out += '<';
+      i = lt + 1;
+      continue;
+    }
+    const tagName = nameMatch[1].toLowerCase();
+
+    // 找标签结束（> 或 />），属性里可能有 '>'，需要跳过引号
+    let j = lt + nameMatch[0].length;
+    let quote = '';
+    let selfClosing = false;
+    let tagEnd = -1;
+    for (; j < len; j += 1) {
+      const ch = html[j];
+      if (quote) {
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        continue;
+      }
+      if (ch === '>') {
+        tagEnd = j;
+        selfClosing = false;
+        break;
+      }
+      if (ch === '/' && html[j + 1] === '>') {
+        tagEnd = j + 1;
+        selfClosing = true;
+        break;
+      }
+    }
+    if (tagEnd < 0) {
+      // 没有闭合的 '>'：剩余内容原样输出
+      out += html.slice(lt);
+      break;
+    }
+
+    const attrText = html.slice(lt + nameMatch[0].length, selfClosing ? tagEnd - 1 : tagEnd);
+    const attrs = parseAttrs(attrText);
+
+    // 危险标签：连内容一起丢弃（script 的内容是代码，不能留下）
+    if (DANGEROUS_TAGS.has(tagName)) {
+      if (!selfClosing) {
+        // findClosingTag 返回「结束标签之后」的位置：整段（含结束标签）丢弃，
+        // 避免 </script> 又被当成普通结束标签写回去
+        i = findClosingTag(html, tagName, tagEnd + 1);
+      } else {
+        i = tagEnd + 1;
+      }
+      continue;
+    }
+
+    // 结束标签（</div>）：原样保留（危险标签的结束标签已在上面整段丢弃）
+    if (html.startsWith('</', lt)) {
+      out += html.slice(lt, tagEnd + 1);
+      i = tagEnd + 1;
+      continue;
+    }
+
+    // 保留标签，但过滤危险属性
+    const kept = filterAttrs(attrs);
+    out += `<${tagName}${kept ? ' ' + kept : ''}${selfClosing ? ' /' : ''}>`;
+
+    if (selfClosing) {
+      i = tagEnd + 1;
+      continue;
+    }
+
+    // 普通标签：内容照常保留，继续扫描
+    i = tagEnd + 1;
+  }
+  return out;
+}
+
+/**
+ * 找同名结束标签「之后」的位置（考虑嵌套）。
+ *
+ * 返回的是结束标签整段之后的下标（找不到返回 -1）——
+ * 调用方据此整段丢弃，不会把 </script> 之类又写回去。
+ */
+function findClosingTag(html: string, tagName: string, from: number): number {
+  const openRe = new RegExp(`<${tagName}\\b`, 'gi');
+  const closeRe = new RegExp(`</${tagName}\\s*>`, 'gi');
+  let depth = 1;
+  let pos = from;
+  while (pos < html.length) {
+    openRe.lastIndex = pos;
+    closeRe.lastIndex = pos;
+    const nextOpen = openRe.exec(html);
+    const nextClose = closeRe.exec(html);
+    if (!nextClose) return html.length;
+    if (nextOpen && nextOpen.index < nextClose.index) {
+      depth += 1;
+      pos = nextOpen.index + 1;
+      continue;
+    }
+    depth -= 1;
+    if (depth === 0) return nextClose.index + nextClose[0].length;
+    pos = nextClose.index + 1;
+  }
+  return html.length;
+}
+
+/** 解析属性串为 [name, value][] */
+function parseAttrs(attrText: string): [string, string][] {
+  const out: [string, string][] = [];
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*("([^"]*)"|'([^']*)'|([^\s"'`=<>]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(attrText)) !== null) {
+    const name = m[1];
+    const value = m[3] ?? m[4] ?? m[5] ?? '';
+    out.push([name, value]);
+  }
+  return out;
+}
+
+/** 过滤危险属性，返回可安全写回的属性串 */
+function filterAttrs(attrs: [string, string][]): string {
+  const parts: string[] = [];
+  for (const [rawName, value] of attrs) {
+    const name = rawName.toLowerCase();
+    // 事件处理器
+    if (EVENT_ATTR.test(name)) continue;
+    // 外链加载类属性：只允许安全协议
+    if (URL_ATTR.test(name)) {
+      const trimmed = value.trim();
+      if (!isSafeUrl(trimmed)) continue;
+      parts.push(`${rawName}="${escapeAttr(value)}"`);
+      continue;
+    }
+    // style 里可能藏 url(javascript:…)：只留不含 url( 的
+    if (name === 'style' && /url\s*\(/i.test(value)) continue;
+    parts.push(`${rawName}="${escapeAttr(value)}"`);
+  }
+  return parts.join(' ');
+}
+
+/** 判断 URL 是否安全：相对路径 / 锚点 / http(s) / data:图片 / blob: */
+function isSafeUrl(value: string): boolean {
+  const v = value.trim();
+  if (!v) return true;
+  if (v.startsWith('#') || v.startsWith('/')) return true;
+  // 有协议时只放行 http(s) 与受限的 data: / blob:
+  const proto = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(v);
+  if (!proto) return true; // 相对路径
+  const scheme = proto[1].toLowerCase();
+  if (scheme === 'http' || scheme === 'https') return true;
+  if (scheme === 'data') return /^(?:data:image\/|data:audio\/|data:video\/)/i.test(v);
+  if (scheme === 'blob') return true;
+  return false;
+}
+
+/** 属性值转义（防止引号逃逸出属性） */
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 /**
