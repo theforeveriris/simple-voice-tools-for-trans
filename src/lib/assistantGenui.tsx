@@ -15,6 +15,11 @@ import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
 import { stripGenUiScripts } from './assistantGenuiScript';
 import {
+  GENUI_ACTION_MESSAGE,
+  parseGenUiActionIntent,
+  type GenUiActionIntent,
+} from './assistantGenuiBridge';
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -145,6 +150,38 @@ const HEIGHT_SCRIPT = `
 `;
 
 /**
+ * 动作桥脚本：组件里的按钮可以「提议」一个动作。
+ *
+ * 组件不能直接改应用状态，只能把意图上报给宿主；宿主校验后转成受控的
+ * AssistantAction，走现成的 ActionCard 确认流程，用户点确认后才执行。
+ */
+const ACTION_BRIDGE_SCRIPT = `
+(() => {
+  const post = (payload) => {
+    try { parent.postMessage({ type: 'svt-genui-action', action: payload }, '*'); } catch (e) { /* ignore */ }
+  };
+  // 组件用 <button data-svt-action="setTarget" data-min="120" data-max="220"> 声明意图
+  document.addEventListener('click', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-svt-action]') : null;
+    if (!el) return;
+    const kind = el.getAttribute('data-svt-action');
+    if (!kind) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const args = {};
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name;
+      if (!name.startsWith('data-') || name === 'data-svt-action') continue;
+      const key = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      const num = Number(attr.value);
+      args[key] = attr.value !== '' && Number.isFinite(num) ? num : attr.value;
+    }
+    post({ kind, args });
+  }, true);
+})();
+`;
+
+/**
  * 链接拦截脚本：把组件里的外链点击上报给宿主，由宿主确认后再交给系统浏览器。
  *
  * 沙箱 iframe 内没有 same-origin，点外链要么被父级 CSP 拦掉（无反应），
@@ -196,10 +233,19 @@ function buildGenUiDocument(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
     + `<style>:root{color-scheme:${colorScheme};${themeVars()}}${BASE_CSS}</style></head>`
-    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script></body></html>`;
+    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script><script>${ACTION_BRIDGE_SCRIPT}</script></body></html>`;
 }
 
-export function GenUiBlock({ html, live = false }: { html: string; live?: boolean }) {
+export function GenUiBlock({
+  html,
+  live = false,
+  onActionIntent,
+}: {
+  html: string;
+  live?: boolean;
+  /** 组件提议的动作：宿主校验后转成待确认操作 */
+  onActionIntent?: (intent: GenUiActionIntent) => void;
+}) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   // 运行档：live 组件默认未运行（等用户点「运行」）；静态档永远剥掉脚本
@@ -228,7 +274,12 @@ export function GenUiBlock({ html, live = false }: { html: string; live?: boolea
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; height?: unknown; url?: unknown };
+      const data = e.data as { type?: string; height?: unknown; url?: unknown; action?: unknown };
+      if (data?.type === GENUI_ACTION_MESSAGE) {
+        const intent = parseGenUiActionIntent(data.action);
+        if (intent) onActionIntent?.(intent);
+        return;
+      }
       if (data?.type === 'svt-genui-link') {
         if (typeof data.url !== 'string') return;
         // 只允许 http(s)：避免 javascript: / data: 之类的伪协议
@@ -242,7 +293,7 @@ export function GenUiBlock({ html, live = false }: { html: string; live?: boolea
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, []);
+  }, [onActionIntent]);
 
   // 看门狗：装载后一直收不到高度上报就判定失败，卸载 iframe
   useEffect(() => {

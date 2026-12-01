@@ -35,7 +35,7 @@ import { runAssistantTools } from '@/lib/assistantAgent';
 import { extractThinkTags, parseTextToolCalls } from '@/lib/llmTextTools';
 import { ASSISTANT_DATA_TOOLS, runAssistantDataTool } from '@/lib/assistantTools';
 import type { AssistantToolOutcome } from '@/lib/assistantTools';
-import { ASSISTANT_ACTION_TOOLS, runAssistantActionTool, type AssistantAction } from '@/lib/assistantActions';
+import { ASSISTANT_ACTION_TOOLS, runAssistantActionTool, createAssistantAction, type AssistantAction } from '@/lib/assistantActions';
 import { ASSISTANT_COMMAND_TOOL, buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector, type AssistantCommandReport } from '@/lib/assistantCommandRuntime';
 import { PRACTICE_PLAN_TOOLS, runPracticePlanTool } from '@/lib/practicePlanTools';
 import { getPracticePlanState, planSummaryForPrompt } from '@/lib/practicePlan';
@@ -81,6 +81,7 @@ import {
 import { loadTavilyKey, subscribeTavilyKey } from '@/lib/webSearch';
 import { renderAssistantMessage } from '@/lib/assistantContent';
 import { protectGenuiBlocks, restoreGenuiBlocks } from '@/lib/assistantGenuiProtect';
+import type { GenUiActionIntent } from '@/lib/assistantGenuiBridge';
 import { GenUiBlock } from '@/lib/assistantGenui';
 import { WidgetBlock } from './WidgetBlock';
 import { ContextPanel } from '@/components/ai/ContextPanel';
@@ -197,6 +198,7 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 需要交互控件（指标网格 / 滑块 / 开关 / 分段选择 / 表格 / 提示条）时，优先用 ```widget 围栏放一个 JSON 对象，由站点渲染：主题、可访问性、响应式都由站点保证，也更省 token。',
   '- 支持的 type：metrics（metrics: [{label,value,unit?,emphasis?}]）、slider（slider: {min,max,step?,value?,label?,unit?}）、switch（switch: {checked?,label?}）、segmented（segmented: {options:[{id,label}],value?,label?}）、table（table: {columns:[],rows:[[]]}）、note（note: {text,tone?:neutral|info|success|warning|error}）。可另加 title / description。',
   '- widget 只表达交互与展示，不会读取用户数据；数据必须来自工具结果。纯文字能讲清就不要用 widget。',
+  '- 组件里的按钮可以提议一个动作：在按钮上写 data-svt-action="setTarget" data-min="120" data-max="220"（或 setBaseline / open）。动作会先经过站点校验并弹出确认卡，用户确认后才生效；组件本身没有权限直接改数据。',
   '【genui 交互组件】',
   '- 只在原生图表 + Markdown 不够时使用：滑块、开关、对比切换、计算器、可点选面板；普通解释不要用 genui。',
   '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；每条回复最多 2 个，单个 ≤ 48KB；可写内联 <style>（沙箱运行，不能访问应用数据）。',
@@ -416,7 +418,16 @@ function ThinkBlock({
 }
 
 /** 消息正文：record:// 图表 / genui 组件独立成块，其余 Markdown（解析结果随文本缓存） */
-const MessageBody = memo(function MessageBody({ text, final = true }: { text: string; final?: boolean }) {
+const MessageBody = memo(function MessageBody({
+  text,
+  final = true,
+  onGenUiAction,
+}: {
+  text: string;
+  final?: boolean;
+  /** genui 组件提议的动作（宿主校验后转成待确认操作） */
+  onGenUiAction?: (intent: GenUiActionIntent) => void;
+}) {
   const parts = useMemo(
     () => renderAssistantMessage(text, { final, brokenNotice: t('assistant.genuiTruncated') }),
     [text, final],
@@ -456,7 +467,14 @@ const MessageBody = memo(function MessageBody({ text, final = true }: { text: st
           );
         }
         if (p.type === 'genui') {
-          return <GenUiBlock key={i} html={p.content} live={p.live === true} />;
+          return (
+            <GenUiBlock
+              key={i}
+              html={p.content}
+              live={p.live === true}
+              onActionIntent={onGenUiAction}
+            />
+          );
         }
         if (p.type === 'widget') {
           return <WidgetBlock key={i} widget={p.widget} />;
@@ -537,6 +555,7 @@ const Bubble = memo(function Bubble({
   onResolveChoice,
   onResolveChoiceSet,
   onOpenChat,
+  onGenUiAction,
   allowMemory = true,
   anchorIndex,
 }: {
@@ -562,6 +581,8 @@ const Bubble = memo(function Bubble({
   onResolveChoice: (idx: number, choice: PendingChoice, result: ChoiceResult) => void;
   onResolveChoiceSet: (idx: number, set: PendingChoiceSet, result: ChoiceSetResult) => void;
   onOpenChat: (chatId: string, messageIndex: number) => void;
+  /** genui 组件提议的动作：转成待确认操作 */
+  onGenUiAction?: (idx: number, intent: GenUiActionIntent) => void;
 }) {
   useI18n();
   const mine = m.role === 'user';
@@ -591,7 +612,11 @@ const Bubble = memo(function Bubble({
           ? null
           : (m.content || (streaming ? (liveThink ? '' : '…') : '')))
         : (m.content
-          ? <MessageBody text={m.content} final={!streaming} />
+          ? <MessageBody
+              text={m.content}
+              final={!streaming}
+              onGenUiAction={onGenUiAction ? (intent) => onGenUiAction(idx, intent) : undefined}
+            />
           : (streaming ? (liveThink ? '' : '…') : ''))}
       {!mine && !streaming && m.context?.pendingChoice && (
         <ChoiceCard
@@ -1626,6 +1651,28 @@ export function AssistantPage() {
     });
     void generate(conv.id, getChat(conv.id)?.messages ?? [], '');
   };
+
+  /**
+   * genui 动作桥：组件提议的动作 → 宿主校验 → 转成待确认操作。
+   *
+   * 组件不能直接改应用状态；这里把意图交给 createAssistantAction 重新校验
+   * （参数越界、记录不存在、AI 写入关闭等都会被拒），通过后写进消息上下文，
+   * 由现成的 ActionCard 让用户确认。
+   */
+  const onGenUiActionIntent = useCallback(async (messageIndex: number, intent: GenUiActionIntent) => {
+    if (!conv) return;
+    const latest = getChat(conv.id);
+    const target = latest?.messages[messageIndex];
+    if (!target) return;
+    const settings = useStore.getState().settings;
+    const records = await loadAllRecords();
+    const res = createAssistantAction(intent.kind, intent.args, { records, settings });
+    if (!res.action) {
+      toast.error(res.error ?? t('assistant.genuiActionUnknown'));
+      return;
+    }
+    patchMessageContext(conv.id, messageIndex, { pendingAction: res.action });
+  }, [conv]);
 
   /** 发送一条文本消息（文本输入、语音和命令共用） */
   const sendMessage = (raw: string, extraContext = '', attachments: ChatAttachment[] = []) => {
@@ -2680,6 +2727,7 @@ export function AssistantPage() {
                 onResolveChoice={resolveChoice}
                 onResolveChoiceSet={resolveChoiceSet}
                 onOpenChat={openChatAt}
+                onGenUiAction={onGenUiActionIntent}
                 allowMemory={conv?.privacy !== 'private'}
                 anchorIndex={i}
               />
