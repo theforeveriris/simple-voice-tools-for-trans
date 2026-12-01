@@ -227,6 +227,22 @@ describe('runAssistantDataTool', () => {
     expect(withDupes!.summary).toBe('查询记录：4 条');
   });
 
+  it('finds the baseline even when it is a duplicate copy', async () => {
+    // b2 与 b 数据一致 → b2 是副本；基线钉在 b2 上
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+      settings: { ...ctx.settings, baselineRecordId: 'b2' },
+    };
+    // 只选 baseline：不能因为副本被排除就返回空
+    const out = await runAssistantDataTool('get_stats', { selector: 'baseline' }, dupCtx);
+    expect(out!.summary).not.toBe('统计：0 条');
+    expect(out!.recordIds).toEqual(['b']);
+  });
+
   it('reads pinned and page context through get_context', async () => {
     const out = await runAssistantDataTool('get_context', {}, {
       ...ctx,

@@ -103,6 +103,23 @@ export function RecordingRecoveryPrompt() {
     toast.success(t('recover.discarded'));
   };
 
+  /**
+   * 释放认领：失败也不能影响「恢复失败」的提示。
+   *
+   * 释放本身会写 IndexedDB，可能失败（配额满 / 事务中止）。
+   * 如果让它抛出去，用户就看不到「恢复失败」的提示了——异常会从
+   * 点击处理函数里冒出去变成未处理的 rejection，界面看着像什么都没发生。
+   * 这里吞掉释放的异常并记日志，让真正的错误提示照常弹出。
+   */
+  const releaseClaim = async (draftId: string, claimId: string) => {
+    try {
+      await releaseRecordingDraftClaim(draftId, claimId);
+    } catch (err) {
+      // 释放失败不影响本次恢复的结论；认领会在 10 分钟后自动过期
+      console.error('释放录音草稿认领失败:', err);
+    }
+  };
+
   const restore = async () => {
     if (restoring) return;
     setRestoring(true);
@@ -145,7 +162,7 @@ export function RecordingRecoveryPrompt() {
       const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
       if (!saved) {
         // 写库失败：保留草稿和弹窗，用户可以重试或下次启动再恢复
-        await releaseRecordingDraftClaim(meta.id, claim.id);
+        await releaseClaim(meta.id, claim.id);
         toast.error(t('recover.failed'));
         return;
       }
@@ -163,7 +180,7 @@ export function RecordingRecoveryPrompt() {
       await clearRecordingDraftIfSaved(true);
     } catch (err) {
       // 草稿保留，用户可以重试或手动放弃（释放认领，允许再次尝试）
-      await releaseRecordingDraftClaim(meta.id, claim.id);
+      await releaseClaim(meta.id, claim.id);
       toast.error(err instanceof Error && 'reason' in err ? t(importErrorKey(err)) : t('recover.failed'));
     } finally {
       setRestoring(false);

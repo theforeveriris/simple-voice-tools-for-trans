@@ -153,7 +153,9 @@ const HEIGHT_SCRIPT = `
     const h = Math.ceil(Math.max(body.scrollHeight, body.getBoundingClientRect().height));
     if (h > 0 && h !== last) {
       last = h;
-      parent.postMessage({ type: 'svt-genui-height', height: h }, '*');
+      // tier 标在消息里（不是靠宿主读 DOM 属性）：消息是发送那一刻的快照，
+      // 宿主读属性会读到「现在」的档位——文档换档时旧消息会被算到新档位上。
+      parent.postMessage({ type: 'svt-genui-height', height: h, tier: window.__svtTier || 'static' }, '*');
     }
   };
   window.addEventListener('load', send);
@@ -243,7 +245,7 @@ const THEME_SYNC_SCRIPT = `
   };
   window.addEventListener('message', apply);
   const request = () => {
-    try { parent.postMessage({ type: 'svt-genui-ready' }, '*'); } catch (e) { /* ignore */ }
+    try { parent.postMessage({ type: 'svt-genui-ready', tier: window.__svtTier || 'static' }, '*'); } catch (e) { /* ignore */ }
   };
   window.addEventListener('load', request);
   setTimeout(request, 30);
@@ -267,7 +269,7 @@ function sanitizeLiveScripts(html: string): string {
   );
 }
 
-function buildGenUiDocument(html: string): string {
+function buildGenUiDocument(html: string, tier: 'static' | 'live'): string {
   // 让 iframe 内的原生控件（range / checkbox / select / 滚动条）跟随应用深浅模式
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const colorScheme = dark ? 'dark' : 'light';
@@ -286,7 +288,8 @@ function buildGenUiDocument(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
     + `<style>:root{color-scheme:${colorScheme};${themeVars()}}${BASE_CSS}</style></head>`
-    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script>`
+    + `<body><script>window.__svtTier=${JSON.stringify(tier)};</script>${html}`
+    + `<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script>`
     + `<script>${ACTION_BRIDGE_SCRIPT}</script><script>${THEME_SYNC_SCRIPT}</script></body></html>`;
 }
 
@@ -323,7 +326,7 @@ export function GenUiBlock({
   // 会先拿到上一份文档（可能还带着已授权的脚本），旧脚本有机会再跑一次。
   // 派生值保证「组件渲染出来的文档」永远对应当前内容。
   const doc = useMemo(
-    () => buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)),
+    () => buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html), running ? 'live' : 'static'),
     [html, running],
   );
   // 装载阶段：
@@ -518,6 +521,9 @@ export function GenUiBlock({
   return (
     <div
       ref={holderRef}
+      // 装载阶段暴露到 DOM：e2e 可以断言「宿主确实进了 ready 态」，
+      // 而不是只能看「出现了 Retry 按钮」——两个阶段的看门狗都长那样。
+      data-genui-state={loadState}
       className="my-3 overflow-hidden rounded-2xl bg-card p-3 shadow-[0_2px_10px_rgba(28,25,45,0.05)]"
       onClick={(e) => e.stopPropagation()}
     >

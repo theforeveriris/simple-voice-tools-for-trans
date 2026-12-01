@@ -42,7 +42,8 @@ async function bootLab(page: import('@playwright/test').Page, theme = 'light') {
       const frame = Array.from(document.querySelectorAll('iframe'))
         .find((el) => el.contentWindow === e.source);
       if (!frame?.closest('[data-lab="block"]')) return;
-      const tier = frame.getAttribute('data-genui-tier') === 'live' ? 'live' : 'static';
+      // 档位取自消息本身（发送那一刻的快照），不用宿主读 DOM 属性
+      const tier = (e.data as { tier?: string } | null)?.tier === 'live' ? 'live' : 'static';
       w.__svtMessages?.[tier].push(type);
     });
   }, theme);
@@ -102,6 +103,8 @@ test.describe('交互组件生命周期', () => {
   test('改内容后运行授权失效：必须重新点「运行」', async ({ page }) => {
     await bootLab(page);
     const block = page.locator('[data-lab="block"]');
+    // 实验室默认懒挂载，组件在首屏之外：先滚进来
+    await block.scrollIntoViewIfNeeded();
     // 点「运行」：组件进入运行档
     await block.getByRole('button', { name: /运行|Run/i }).click();
     await expect(block.getByText(/运行中|Running/i)).toBeVisible({ timeout: 10_000 });
@@ -119,6 +122,7 @@ test.describe('交互组件生命周期', () => {
     const block = page.locator('[data-lab="block"]');
     const original = '<div class="svt-card"><p class="svt-title">原始内容</p></div>';
     await setHtml(page, original);
+    await block.scrollIntoViewIfNeeded();
     await block.getByRole('button', { name: /运行|Run/i }).click();
     await expect(block.getByText(/运行中|Running/i)).toBeVisible({ timeout: 10_000 });
 
@@ -168,6 +172,7 @@ test.describe('交互组件生命周期', () => {
   test('切到静态档再切回可运行档：旧授权不复活', async ({ page }) => {
     await bootLab(page);
     const block = page.locator('[data-lab="block"]');
+    await block.scrollIntoViewIfNeeded();
     await block.getByRole('button', { name: /运行|Run/i }).click();
     await expect(block.getByText(/运行中|Running/i)).toBeVisible({ timeout: 10_000 });
 
@@ -185,8 +190,8 @@ test.describe('交互组件生命周期', () => {
   test('离屏超过看门狗时限也不判失败，回到视口后能正常装载', async ({ page }) => {
     await bootLab(page);
     const block = page.locator('[data-lab="block"]');
-    // 懒挂载：组件在首屏之外（实验室页面里有一块 1200px 的占位）
-    await setToggle(page, 'lazy', true);
+    // 实验室默认就是懒挂载：组件在首屏之外（页面里有一块 1200px 的占位），
+    // 从没挂载过——测的是「压根没装载的组件不该被判失败」
     // 组件离屏：没有 iframe，也没有失败提示
     await expect(block.locator('iframe')).toHaveCount(0);
     await expect(block.getByRole('button', { name: /重试|Retry/i })).toHaveCount(0);
@@ -207,6 +212,7 @@ test.describe('交互组件生命周期', () => {
     const block = page.locator('[data-lab="block"]');
     // 用「带脚本」预设：脚本会设置 window.__svtRan
     await page.locator('[data-lab="preset-scripted"]').click();
+    await block.scrollIntoViewIfNeeded();
     await resetMessages(page);
 
     // 未运行：脚本被剥掉，iframe 里的窗口没有 __svtRan
@@ -231,6 +237,7 @@ test.describe('交互组件生命周期', () => {
     await bootLab(page);
     const block = page.locator('[data-lab="block"]');
     await page.locator('[data-lab="preset-silent"]').click();
+    await block.scrollIntoViewIfNeeded();
     await resetMessages(page);
 
     await block.getByRole('button', { name: /运行|Run/i }).click();
@@ -238,6 +245,9 @@ test.describe('交互组件生命周期', () => {
     // 只看运行档的消息，静态预览的就绪不算数
     await expect.poll(async () => (await reportedMessages(page, 'live')).includes('svt-genui-ready'))
       .toBe(true, { timeout: 10_000 });
+    // 宿主确实进了 ready 态（两个阶段的看门狗都显示 Retry 按钮，
+    // 只看按钮分不出是哪一步超时）
+    await expect(block.locator('[data-genui-state="ready"]')).toHaveCount(1, { timeout: 10_000 });
     // 高度确实没报
     expect(await reportedMessages(page, 'live')).not.toContain('svt-genui-height');
     // ready 阶段超时 → 卸载并给出重试

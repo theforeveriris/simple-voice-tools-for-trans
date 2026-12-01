@@ -7,7 +7,7 @@
 import type { AnalysisRecord } from '@/types';
 import type { LlmToolSpec } from '@/lib/llm';
 import { resolveRecordSelectors } from './assistantCommands';
-import { countDuplicatesInScope, duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
+import { duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
 
 export interface AssistantCommandReport {
   title: string;
@@ -188,6 +188,19 @@ export function buildStatsReport(
   mode?: 'reading' | 'sustained' | 'glide' | null,
   includeDuplicates = false,
 ): AssistantCommandReport {
+  // 基线若钉在一条重复副本上，换算成保留的那条——
+  // 否则 pool 里找不到它，「baseline」选择器会返回空。
+  // 用户明确要求带上重复记录时保留原 id（点名要看的记录不该被换掉）。
+  const baselineInPool = baselineRecordId && !includeDuplicates
+    ? resolveKeptRecordId(records, baselineRecordId)
+    : baselineRecordId;
+  // 先按选择器定出**范围**（用全量记录），再在范围里排除重复记录。
+  // 反过来做（先排除再选）会让「排除了几条」对不上这次的范围：
+  // 历史里的重复可能都在别的模式或日期段里。
+  const scoped = resolveRecordSelectors(selectors, records, baselineInPool ?? undefined);
+  const inMode = mode
+    ? scoped.filter((r) => (r.mode ?? 'reading') === mode)
+    : scoped;
   // 重复记录（同一份录音的副本）默认不参与聚合——算两次会把均值算歪。
   // 用户明确要求时可以带上（includeDuplicates）。
   const duplicateIds = includeDuplicates
@@ -201,18 +214,8 @@ export function buildStatsReport(
     if (raw.startsWith('id:')) explicitlyNamed.add(raw.slice(3));
     else if (records.some((r) => r.id === raw)) explicitlyNamed.add(raw);
   }
-  const pool = duplicateIds.size > 0
-    ? records.filter((r) => !duplicateIds.has(r.id) || explicitlyNamed.has(r.id))
-    : records;
-  // 基线若钉在一条重复副本上，换算成保留的那条——
-  // 否则 pool 里找不到它，「baseline」选择器会返回空。
-  const baselineInPool = baselineRecordId && !includeDuplicates
-    ? resolveKeptRecordId(records, baselineRecordId)
-    : baselineRecordId;
-  const resolved = resolveRecordSelectors(selectors, pool, baselineInPool ?? undefined);
-  const matched = mode
-    ? resolved.filter((r) => (r.mode ?? 'reading') === mode)
-    : resolved;
+  const matched = inMode.filter((r) => includeDuplicates || !duplicateIds.has(r.id) || explicitlyNamed.has(r.id));
+  const excludedInScope = inMode.filter((r) => duplicateIds.has(r.id) && !explicitlyNamed.has(r.id)).length;
   if (!matched.length) {
     return {
       title: '统计',
@@ -239,9 +242,6 @@ export function buildStatsReport(
     out[mode] = (out[mode] ?? 0) + 1;
     return out;
   }, {});
-  // 只统计「落在本次筛选范围内」的重复记录：历史里的重复可能都在别的模式
-  // 或别的日期段里，报成「本次排除了 N 条」会让人误解。
-  const excludedInScope = countDuplicatesInScope(records, duplicateIds, { mode });
   const modeLine = Object.entries(modeCounts)
     .map(([mode, n]) => `${MODE_LABEL[mode] ?? mode} ${n}`)
     .join(' · ');

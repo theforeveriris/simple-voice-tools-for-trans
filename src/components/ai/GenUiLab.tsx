@@ -38,7 +38,10 @@ const SCRIPTED_HTML = `<div class="svt-card"><p class="svt-title">带脚本</p><
 export function GenUiLab() {
   const [html, setHtml] = useState(DEFAULT_HTML);
   const [live, setLive] = useState(true);
-  const [lazy, setLazy] = useState(false);
+  // 默认懒挂载：组件落在首屏之外（下面有 1200px 占位），
+  // 这样「离屏」用例测的是**从没挂载过**的组件，而不是已经挂载过又被卸载的。
+  // 需要看静态预览的用例可以取消勾选。
+  const [lazy, setLazy] = useState(true);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6">

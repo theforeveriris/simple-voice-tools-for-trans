@@ -50,7 +50,9 @@ async function boot(page: import('@playwright/test').Page, opts: { locale?: stri
       const frame = frames.find((el) => el.contentWindow === e.source);
       const name = frame?.closest('[data-gallery]')?.getAttribute('data-gallery');
       if (!name) return;
-      const tier = frame?.getAttribute('data-genui-tier') ?? 'unknown';
+      // 档位取自消息本身（发送那一刻的快照）：宿主读 DOM 属性会读到
+      // 「现在」的档位，文档换档时旧消息会被算到新档位上。
+      const tier = (e.data as { tier?: string } | null)?.tier ?? 'unknown';
       const list = w.__svtMessages?.[name] ?? [];
       list.push(`${tier}:${type}`);
       w.__svtMessages ??= {};
@@ -183,6 +185,9 @@ test.describe('组件样例库：结构与安全边界', () => {
     // 先确认它确实报了「就绪」——否则测到的可能是 loading 阶段的超时
     await expect.poll(async () => (await reportedMessages(page, 'genui-silent', 'live')).includes('svt-genui-ready'))
       .toBe(true, { timeout: 10_000 });
+    // 宿主确实进了 ready 态（两个阶段的看门狗都显示 Retry 按钮，
+    // 只看按钮分不出是哪一步超时）
+    await expect(section.locator('[data-genui-state="ready"]')).toHaveCount(1, { timeout: 10_000 });
     // 高度确实没报
     expect(await reportedMessages(page, 'genui-silent', 'live')).not.toContain('svt-genui-height');
     // ready 阶段超时 → 卸载并给出重试
