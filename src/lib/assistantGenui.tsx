@@ -14,6 +14,16 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
 import { stripGenUiScripts } from './assistantGenuiScript';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui';
 
 /** 单条组件 HTML 上限：超过就省略，避免把对话撑爆 */
 const MAX_GENUI_CHARS = 48_000;
@@ -134,6 +144,30 @@ const HEIGHT_SCRIPT = `
 })();
 `;
 
+/**
+ * 链接拦截脚本：把组件里的外链点击上报给宿主，由宿主确认后再交给系统浏览器。
+ *
+ * 沙箱 iframe 内没有 same-origin，点外链要么被父级 CSP 拦掉（无反应），
+ * 要么在 iframe 内导航走失；统一改成 postMessage 上报，宿主弹确认框。
+ */
+const LINK_GUARD_SCRIPT = `
+(() => {
+  const post = (url) => {
+    try { parent.postMessage({ type: 'svt-genui-link', url: String(url) }, '*'); } catch (e) { /* ignore */ }
+  };
+  document.addEventListener('click', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!el) return;
+    const href = el.getAttribute('href') || '';
+    // 站内锚点与纯锚点不拦截
+    if (!href || href.startsWith('#')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    post(el.href || href);
+  }, true);
+})();
+`;
+
 function themeVars(): string {
   const cs = typeof window !== 'undefined' ? getComputedStyle(document.documentElement) : null;
   return VAR_NAMES.map((name) => {
@@ -162,7 +196,7 @@ function buildGenUiDocument(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
     + `<style>:root{color-scheme:${colorScheme};${themeVars()}}${BASE_CSS}</style></head>`
-    + `<body>${html}<script>${HEIGHT_SCRIPT}</script></body></html>`;
+    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script></body></html>`;
 }
 
 export function GenUiBlock({ html, live = false }: { html: string; live?: boolean }) {
@@ -174,6 +208,8 @@ export function GenUiBlock({ html, live = false }: { html: string; live?: boolea
   // 看门狗状态：'pending' 等待首个高度上报，'ok' 已就绪，'failed' 超时/异常
   const [loadState, setLoadState] = useState<'pending' | 'ok' | 'failed'>('pending');
   const [retryKey, setRetryKey] = useState(0);
+  // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
   // 主题变化时重新套壳，让组件配色跟随应用（不重新挂载 iframe 的交互状态）
   const themeKey = useStore((s) => [
     s.settings.theme, s.settings.huePreset, s.settings.hue,
@@ -192,7 +228,14 @@ export function GenUiBlock({ html, live = false }: { html: string; live?: boolea
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; height?: unknown };
+      const data = e.data as { type?: string; height?: unknown; url?: unknown };
+      if (data?.type === 'svt-genui-link') {
+        if (typeof data.url !== 'string') return;
+        // 只允许 http(s)：避免 javascript: / data: 之类的伪协议
+        if (!/^https?:\/\//i.test(data.url)) return;
+        setPendingLink(data.url);
+        return;
+      }
       if (data?.type !== 'svt-genui-height' || typeof data.height !== 'number') return;
       setLoadState('ok');
       setHeight(Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(data.height))));
@@ -269,6 +312,37 @@ export function GenUiBlock({ html, live = false }: { html: string; live?: boolea
         className="w-full border-0 bg-transparent"
         style={{ height }}
       />
+      {/* 外链确认：组件里的链接不会在 iframe 内直接跳转 */}
+      <AlertDialog open={pendingLink != null} onOpenChange={(open) => { if (!open) setPendingLink(null); }}>
+        <AlertDialogContent className="rounded-3xl border-0 bg-card sm:max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-ink">{t('assistant.genuiOpenLink')}</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed text-ink-2">
+              {t('assistant.genuiLinkConfirm')}
+              {pendingLink && (
+                <span className="mt-2 block break-all rounded-xl bg-surface-hi px-2.5 py-1.5 font-mono text-[10px] text-ink-2">
+                  {pendingLink}
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel className="rounded-full px-4 py-2 text-sm font-medium text-ink-2 transition-opacity hover:opacity-70">
+              {t('common.cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-full bg-accent px-5 py-2 text-sm font-medium text-on-accent transition-opacity hover:opacity-90"
+              onClick={() => {
+                const url = pendingLink;
+                setPendingLink(null);
+                if (url) window.open(url, '_blank', 'noopener,noreferrer');
+              }}
+            >
+              {t('assistant.genuiOpenLink')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
