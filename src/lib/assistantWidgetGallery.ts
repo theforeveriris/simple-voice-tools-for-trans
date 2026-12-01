@@ -118,6 +118,19 @@ export const GALLERY_GENUI: { name: string; html: string; live?: boolean }[] = [
     html: `<div class="svt-card"><p class="svt-title">卡死脚本</p></div><script>while(true){}</script>`,
   },
   {
+    // 静默组件：脚本跑完但不上报高度（高度脚本被移除）——
+    // 用来验证看门狗能在超时后卸载并给出可重试提示
+    name: 'genui-silent',
+    live: true,
+    html: `<div class="svt-card"><p class="svt-title">静默组件</p></div>`,
+  },
+  {
+    // 无脚本组件：连就绪信号都发不出——
+    // 用来验证「一直不报告就绪」也会被判失败
+    name: 'genui-mute',
+    html: `<div class="svt-card"><p class="svt-title">无脚本组件</p></div>`,
+  },
+  {
     // 外链：点击后应由宿主拦截并弹确认框
     name: 'genui-link',
     html: `<div class="svt-card"><a href="https://example.com/should-not-open">点我</a></div>`,
