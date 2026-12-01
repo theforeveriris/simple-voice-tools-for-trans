@@ -10,7 +10,7 @@
  * 保存，重新打开时按当前主题重新套壳渲染。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
 import { stripGenUiScripts } from './assistantGenuiScript';
@@ -213,6 +213,30 @@ function themeVars(): string {
   }).join('');
 }
 
+/**
+ * 主题同步脚本：接收宿主题变量并更新 :root，
+ * 让组件在深浅色切换时跟随应用，而不必重建整个文档。
+ *
+ * 加载完成时先向宿主要一次当前主题（避免主题消息早于脚本就绪而丢失），
+ * 之后宿主在主题变化时再主动推送。
+ */
+const THEME_SYNC_SCRIPT = `
+(() => {
+  const apply = (data) => {
+    if (!data || data.type !== 'svt-genui-theme') return;
+    const root = document.documentElement;
+    if (data.vars && typeof data.vars === 'string') root.style.cssText = data.vars;
+    if (typeof data.colorScheme === 'string') root.style.colorScheme = data.colorScheme;
+  };
+  window.addEventListener('message', apply);
+  const request = () => {
+    try { parent.postMessage({ type: 'svt-genui-ready' }, '*'); } catch (e) { /* ignore */ }
+  };
+  window.addEventListener('load', request);
+  setTimeout(request, 30);
+})();
+`;
+
 function buildGenUiDocument(html: string): string {
   // 让 iframe 内的原生控件（range / checkbox / select / 滚动条）跟随应用深浅模式
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -233,7 +257,8 @@ function buildGenUiDocument(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
     + `<style>:root{color-scheme:${colorScheme};${themeVars()}}${BASE_CSS}</style></head>`
-    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script><script>${ACTION_BRIDGE_SCRIPT}</script></body></html>`;
+    + `<body>${html}<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script>`
+    + `<script>${ACTION_BRIDGE_SCRIPT}</script><script>${THEME_SYNC_SCRIPT}</script></body></html>`;
 }
 
 export function GenUiBlock({
@@ -256,11 +281,23 @@ export function GenUiBlock({
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
-  // 主题变化时重新套壳，让组件配色跟随应用（不重新挂载 iframe 的交互状态）
+  // 主题变化：把新的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢）
   const themeKey = useStore((s) => [
     s.settings.theme, s.settings.huePreset, s.settings.hue,
     s.settings.accentHue, s.settings.darkHue, s.settings.prideFlag,
   ].join('|'));
+
+  /** 把当前主题的 CSS 变量推给 iframe（不重建文档，组件内部状态不丢） */
+  const pushTheme = useCallback(() => {
+    const frame = iframeRef.current?.contentWindow;
+    if (!frame) return;
+    const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+    frame.postMessage({
+      type: 'svt-genui-theme',
+      vars: themeVars(),
+      colorScheme: dark ? 'dark' : 'light',
+    }, '*');
+  }, []);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -269,12 +306,22 @@ export function GenUiBlock({
       setLoadState('pending');
     });
     return () => cancelAnimationFrame(id);
-  }, [html, themeKey, retryKey, running]);
+  }, [html, retryKey, running]);
+
+  // 主题同步：postMessage 更新 iframe 的 CSS 变量
+  useEffect(() => {
+    pushTheme();
+  }, [pushTheme, themeKey, doc]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
       const data = e.data as { type?: string; height?: unknown; url?: unknown; action?: unknown };
+      if (data?.type === 'svt-genui-ready') {
+        // 组件脚本就绪：补推一次当前主题（避免消息早于脚本就绪而丢失）
+        pushTheme();
+        return;
+      }
       if (data?.type === GENUI_ACTION_MESSAGE) {
         const intent = parseGenUiActionIntent(data.action);
         if (intent) onActionIntent?.(intent);
@@ -293,7 +340,7 @@ export function GenUiBlock({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onActionIntent]);
+  }, [onActionIntent, pushTheme]);
 
   // 看门狗：装载后一直收不到高度上报就判定失败，卸载 iframe
   useEffect(() => {
