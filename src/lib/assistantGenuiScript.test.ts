@@ -28,6 +28,17 @@ describe('stripGenUiScripts', () => {
     expect(out).toContain('type="range"');
     expect(out).toContain('value="3"');
   });
+
+  it('剥掉紧跟标签名的斜杠写法（<svg/onload=…>）', () => {
+    const out = stripGenUiScripts('<svg/onload="alert(1)"></svg>');
+    expect(out).not.toContain('onload');
+  });
+
+  it('剥掉紧跟其他属性、无空格的事件属性（<img src="x"onerror=…>）', () => {
+    const out = stripGenUiScripts('<img src="x"onerror="alert(1)">');
+    expect(out).not.toContain('onerror');
+    expect(out).toContain('src="x"');
+  });
 });
 
 describe('neutralizeInfiniteLoops', () => {

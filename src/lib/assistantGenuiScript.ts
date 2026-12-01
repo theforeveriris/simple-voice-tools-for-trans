@@ -11,14 +11,21 @@
  * 这里在注入前把明显的无限循环改写成有界循环（保留可观察的行为）。
  */
 
-/** 剥掉组件里的脚本：`<script>` 块与行内事件属性（on + 事件名 = "…"） */
+/**
+ * 剥掉组件里的脚本：`<script>` 块与行内事件属性（on + 事件名 = "…"）。
+ *
+ * 事件属性必须紧跟在标签名或空白之后才算「属性」：HTML 里
+ * `<svg/onload="x">` 与 `<img src="x"onerror="y">` 都合法，
+ * 直接按 `\son[a-z]+=` 匹配会漏掉这两种——事件处理器因此会在
+ * 静态档里存活并执行。这里要求 on* 前面是空白、引号或标签边界。
+ */
 export function stripGenUiScripts(html: string): string {
   return html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
     .replace(/<script\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
-    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
-    .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '');
+    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*"[^"]*"/gi, '')
+    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*'[^']*'/gi, '')
+    .replace(/(?<=[\s/"'])on[a-z]+\s*=\s*[^\s>]+/gi, '');
 }
 
 /**
