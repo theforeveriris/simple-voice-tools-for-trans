@@ -57,6 +57,21 @@ beforeEach(() => {
   useHistoryStore.setState({ records: [], trash: [], totalCount: 0, ready: false });
 });
 
+describe('addRecord', () => {
+  it('同 id 重复写入不再增加计数', () => {
+    // 恢复重试会用同一个 id 再写一次：记录没有变多，计数不该涨
+    useHistoryStore.setState({ records: [rec('a', 2)], totalCount: 1 });
+    useHistoryStore.getState().addRecord(rec('a', 2));
+    expect(useHistoryStore.getState().records).toHaveLength(1);
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+
+  it('新记录正常计数', () => {
+    useHistoryStore.getState().addRecord(rec('a', 2));
+    expect(useHistoryStore.getState().totalCount).toBe(1);
+  });
+});
+
 describe('removeRecord', () => {
   it('同步递减 totalCount，避免删除后仍显示「已截断，共 N 条」', () => {
     useHistoryStore.setState({ records: [rec('a', 2), rec('b', 1)], totalCount: 5 });

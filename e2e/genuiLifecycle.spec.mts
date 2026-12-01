@@ -112,7 +112,7 @@ const SCRIPTED_HTML = `<div class="svt-card"><p class="svt-title">带脚本</p><
  * 两者必须分开：把「没检查到」当成「没执行」，测试就成了空转，
  * 回归（静态档意外执行了脚本）也测不出来。
  */
-async function scriptRan(page: import('@playwright/test').Page): Promise<boolean | 'no-frame'> {
+async function scriptRan(page: import('@playwright/test').Page): Promise<boolean | undefined | 'no-frame'> {
   const frame = page.frameLocator('[data-lab="block"] iframe');
   try {
     const ran = await frame

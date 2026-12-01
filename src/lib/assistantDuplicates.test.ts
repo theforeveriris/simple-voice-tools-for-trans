@@ -226,6 +226,13 @@ describe('assistantDuplicates', () => {
     expect(isSameRecording(a, b)).toBe(false);
   });
 
+  it('导入的高精度序列也不被当成同一条', () => {
+    // JSON 导入的记录可能保留两位以上的小数位
+    const a = recWithSeries('a', 1000, [100.11, 110.22, 120.33]);
+    const b = recWithSeries('b', 2000, [100.12, 110.22, 120.33]);
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
   it('副本能换算成保留的那条', () => {
     const records = [rec('a', 1000), rec('b', 2000)];
     const map = keeperMap(records);

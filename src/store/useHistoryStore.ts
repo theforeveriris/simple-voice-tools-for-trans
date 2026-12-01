@@ -164,7 +164,11 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
       records: dedupeSorted([record, ...state.records]),
       // 撤销删除 / 重新导入时清掉同 id 的回收站条目
       trash: state.trash.filter((item) => item.id !== record.id),
-      totalCount: state.totalCount + 1,
+      // 同 id 的记录已存在时不再计数：重复写入是恢复重试之类的情况，
+      // 记录没有变多，计数却涨了（「共 N 条」与实际不符）。
+      totalCount: state.records.some((r) => r.id === record.id)
+        ? state.totalCount
+        : state.totalCount + 1,
     }));
     return persist(async () => {
       await idbPutRecord(record);

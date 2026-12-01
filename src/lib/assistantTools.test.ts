@@ -243,6 +243,38 @@ describe('runAssistantDataTool', () => {
     expect(out!.recordIds).toEqual(['b']);
   });
 
+  it('keeps the in-range copy when the kept record is out of range', async () => {
+    // keeper 在 1 月，副本在 11 月：查 11 月时不能因为换成 keeper 就丢掉这条
+    const dupCtx = {
+      ...ctx,
+      records: [
+        record('old', Date.UTC(2026, 0, 1, 10), 'reading', { medianF0: 175, inTargetPct: 80 }),
+        record('new', Date.UTC(2026, 10, 3, 11), 'reading', { medianF0: 175, inTargetPct: 80 }),
+        record('x', Date.UTC(2026, 10, 5, 10), 'reading', { medianF0: 200, inTargetPct: 90 }),
+      ],
+    };
+    const out = await runAssistantDataTool(
+      'get_trends',
+      { metric: 'f0', from: '2026-11-01', to: '2026-11-30' },
+      dupCtx,
+    );
+    // 范围内的两条都在（old 换成 new 之后 old 本来也不在范围内）
+    expect(out!.summary).toBe('趋势：F0 中位 · 2 条');
+  });
+
+  it('legacy records without a mode count as reading in the duplicate count', async () => {
+    // 旧记录没有 mode 字段：统计的模式过滤按 reading 处理，
+    // 重复计数也必须用同一口径，否则会数到不属于本次查询的记录
+    const legacy = record('legacy', Date.UTC(2026, 10, 2, 10), undefined, { medianF0: 175 });
+    const dupCtx = {
+      ...ctx,
+      records: [...ctx.records, legacy, record('legacy2', Date.UTC(2026, 10, 2, 11), undefined, { medianF0: 175 })],
+    };
+    const out = await runAssistantDataTool('query_records', { limit: 10, mode: 'reading' }, dupCtx);
+    // 旧记录（按 reading）与它的副本都在 reading 范围内 → 数到 1 条
+    expect(out!.text).toContain('另有 1 条重复记录未列出');
+  });
+
   it('reads pinned and page context through get_context', async () => {
     const out = await runAssistantDataTool('get_context', {}, {
       ...ctx,

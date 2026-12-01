@@ -228,6 +228,34 @@ export async function clearRecordingDraftIfSaved(requireAudio = false): Promise<
 }
 
 /**
+ * 按已知的记录 id 清理草稿。
+ *
+ * 恢复流程里「写回 recordId 到草稿」这一步可能失败（IndexedDB 错误），
+ * 此时草稿里没有 recordId，对账就找不到那条记录，草稿留在盘上——
+ * 认领过期后下次启动又会提示恢复同一份音频。
+ *
+ * 这个函数绕过对账：调用方已经知道记录 id（恢复流程里由草稿 id 派生），
+ * 直接按它确认记录与音频都在，然后清掉草稿。
+ */
+export async function clearRecordingDraftByRecord(
+  draftId: string,
+  recordId: string,
+  requireAudio = false,
+): Promise<boolean> {
+  await queue;
+  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
+  if (!meta || meta.id !== draftId) return false;
+  const record = await idbGetRecord<AnalysisRecord>(recordId).catch(() => undefined);
+  if (!record) return false;
+  if (requireAudio) {
+    const audio = await idbGetAudio(recordId).catch(() => null);
+    if (!audio) return false;
+  }
+  await clearRecordingDraft(draftId);
+  return true;
+}
+
+/**
  * 清理草稿。
  * @param targetId 指定要删的草稿 id；不传则清当前 meta。
  *   指定 id 时不会误删排队期间刚开始的新录音。

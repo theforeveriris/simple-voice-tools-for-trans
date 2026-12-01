@@ -220,7 +220,6 @@ test.describe('组件样例库：结构与安全边界', () => {
 
   test('组件里的外链被宿主拦截，不在 iframe 内直接跳转', async ({ page }) => {
     await boot(page, { locale: 'zh-CN', theme: 'light' });
-    const section = page.locator('[data-gallery="genui-link"]');
     const frame = page.frameLocator('[data-gallery="genui-link"] iframe');
     await frame.locator('a[href]').click();
     // 宿主弹出确认框（Radix AlertDialog 的 role 是 alertdialog）
@@ -236,7 +235,6 @@ test.describe('组件样例库：结构与安全边界', () => {
 
   test('动作桥：组件提议的动作由宿主校验（未确认前不生效）', async ({ page }) => {
     await boot(page, { locale: 'zh-CN', theme: 'light' });
-    const section = page.locator('[data-gallery="genui-action"]');
     const frame = page.frameLocator('[data-gallery="genui-action"] iframe');
     await frame.locator('button[data-svt-action]').click();
     // 宿主的确认卡出现（组件本身不能直接改设置）

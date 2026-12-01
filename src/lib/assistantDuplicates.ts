@@ -159,9 +159,11 @@ function modeOf(record: AnalysisRecord): string {
  * 而漏掉差异意味着「不是同一份」被误判成「是同一份」——
  * 那会把一条真实的记录从趋势里删掉。
  *
- * 摘要用「逐点取一位小数后连起来」的形式：序列本身已经量化到 0.1 Hz
- * （见 toRecordSeries），再取整到整数会把 0.4 Hz 的差异抹掉——
- * 那正是「同一条曲线的小数位不同」的情况。比较时按位置逐点比。
+ * 摘要用「逐点原值」的形式：序列本身已经量化到 0.1 Hz
+ * （见 toRecordSeries），但 JSON 导入的记录可能保留更多小数位——
+ * 再取整到整数会把 0.4 Hz 的差异抹掉（100.1 与 100.5 变成一样），
+ * 那正是「同一条曲线的小数位不同」的情况。比较时按位置逐点比，
+ * 数值直接用字符串表示（不做任何舍入）。
  */
 function seriesFingerprint(record: AnalysisRecord): string | null {
   const f0 = record.series?.f0;
@@ -172,8 +174,8 @@ function seriesFingerprint(record: AnalysisRecord): string | null {
     const pitch = f0[i];
     const level = Array.isArray(db) ? db[i] : null;
     parts.push(
-      `${typeof pitch === 'number' ? pitch.toFixed(1) : 'x'}`
-      + `:${typeof level === 'number' ? level.toFixed(1) : 'x'}`,
+      `${typeof pitch === 'number' ? pitch : 'x'}`
+      + `:${typeof level === 'number' ? level : 'x'}`,
     );
   }
   return parts.join(',');
@@ -312,7 +314,13 @@ export function keeperMap(records: AnalysisRecord[]): Map<string, string> {
   return out;
 }
 
-/** 统计「落在筛选范围内」的重复记录数 */
+/**
+ * 统计「落在筛选范围内」的重复记录数。
+ *
+ * 模式判定用归一化后的值（旧记录没有 mode 字段，按 reading 处理）——
+ * 与统计的模式过滤口径一致，否则同一批记录在两处口径不同，
+ * 「排除了几条」会数到不属于本次查询的重复记录。
+ */
 export function countDuplicatesInScope(
   records: AnalysisRecord[],
   duplicateIds: Set<string>,

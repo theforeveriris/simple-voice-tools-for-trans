@@ -363,6 +363,17 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     : duplicateRecordIds(ctx.records);
   // 副本 → 保留的那条（把副本换掉，而不是直接删掉）
   const keeperOf = keeperMap(ctx.records);
+  // 范围判定：模式与日期段。
+  //
+  // 旧记录没有 mode 字段，按 reading 处理——与统计的模式过滤一致
+  // （否则同一批记录在两处口径不同：「排除了几条」会数到不属于
+  // 本次查询的重复记录）。
+  const inScope = (r: AnalysisRecord): boolean => {
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
+    if (from != null && r.createdAt < from) return false;
+    if (to != null && r.createdAt > to) return false;
+    return true;
+  };
   const matched = ctx.records
     // 副本换成保留的那条（而不是直接删掉）：删掉的话，
     // 日期段里选中的正好是那条副本时就会一条都不剩。
@@ -370,10 +381,12 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
       if (!duplicateIds.has(r.id)) return r;
       const keeper = keeperOf.get(r.id);
       if (!keeper) return r;
-      return ctx.records.find((x) => x.id === keeper) ?? r;
+      const kept = ctx.records.find((x) => x.id === keeper);
+      // 保留的那条不在范围内 → 用副本自己
+      if (!kept || !inScope(kept)) return r;
+      return kept;
     })
-    .filter((r) => (from == null || r.createdAt >= from) && (to == null || r.createdAt <= to))
-    .filter((r) => !mode || r.mode === mode)
+    .filter((r) => inScope(r))
     .sort((a, b) => b.createdAt - a.createdAt);
   // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）
   const seenIds = new Set<string>();
@@ -555,8 +568,21 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   //
   // 不能只把副本从样本里删掉：如果范围（日期段）里选中的正好是那条副本，
   // 删掉之后样本就空了——「最近一次」的查询会变成「没有记录」。
-  // 所以把副本换成保留的那条（保留的那条也在范围内时才换）。
+  // 所以把副本换成保留的那条。
+  //
+  // 但换算要看**保留的那条在不在范围内**：保留的那条在范围外（比如它是
+  // 三个月前录的，而副本是上周误恢复出来的），换过去这条记录就掉出
+  // 范围了——趋势里还是少了这一段。这种情况下保留副本本身更合理：
+  // 它落在范围内，数据也是对的。
   const keeperOf = keeperMap(ctx.records);
+  const inRange = (r: AnalysisRecord): boolean => {
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
+    const fromTs = from ? Date.parse(`${from}T00:00:00`) : null;
+    const toTs = to ? Date.parse(`${to}T23:59:59.999`) : null;
+    if (Number.isFinite(fromTs) && r.createdAt < fromTs!) return false;
+    if (Number.isFinite(toTs) && r.createdAt > toTs!) return false;
+    return true;
+  };
   const records = duplicateIds.size > 0
     ? ctx.records.map((r) => {
       if (r.id === baselineRecordId) return r;
@@ -564,7 +590,10 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
       const keeper = keeperOf.get(r.id);
       if (!keeper) return r;
       const kept = ctx.records.find((x) => x.id === keeper);
-      return kept ?? r;
+      if (!kept) return r;
+      // 保留的那条不在范围内 → 用副本自己（它才是范围内的那一条）
+      if (!inRange(kept)) return r;
+      return kept;
     })
     : ctx.records;
   // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）——去重

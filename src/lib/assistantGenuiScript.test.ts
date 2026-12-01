@@ -156,7 +156,24 @@ describe('neutralizeInfiniteLoops', () => {
     const out = neutralizeInfiniteLoops('for (;;) x++;');
     expect(out).not.toContain('for (;;)');
     expect(out).toContain('__svtLoop < 1000');
-    expect(out).toContain('{ x++; }');
+  });
+
+  it('for(;;) 的 if/else 循环体不被改坏', () => {
+    // 早先的改法把循环体包进大括号，else 就被甩到了闭合括号之后
+    const js = 'for (;;) if (ready) tick(); else wait();';
+    const out = neutralizeInfiniteLoops(js);
+    expect(out).not.toContain('for (;;)');
+    expect(out).toContain('__svtLoop < 1000');
+    // 循环体原样保留：if 与 else 都还在，且顺序不变
+    expect(out).toContain('if (ready) tick(); else wait();');
+    // 不能出现「包了一层大括号」的痕迹
+    expect(out).not.toContain('{ if (ready) tick();');
+  });
+
+  it('for(;;) 的复合语句循环体不被改坏', () => {
+    const js = 'for (;;) { if (a) b(); else c(); }';
+    const out = neutralizeInfiniteLoops(js);
+    expect(out).toContain('if (a) b(); else c();');
   });
 
   it('do…while 不被改坏（while 的大括号要求不能去掉）', () => {

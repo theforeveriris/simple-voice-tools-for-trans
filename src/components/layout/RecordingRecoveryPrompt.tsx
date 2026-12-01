@@ -15,6 +15,7 @@ import { analyzeAudioFile, importErrorKey } from '@/lib/audio/importAudio';
 import { RECORDING_MAX_SEC } from '@/lib/audio/recorder';
 import {
   clearRecordingDraft,
+  clearRecordingDraftByRecord,
   clearRecordingDraftIfSaved,
   claimRecordingDraft,
   draftRecordExists,
@@ -165,15 +166,16 @@ export function RecordingRecoveryPrompt() {
 
       const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
       if (!saved) {
-        // 写库失败：保留草稿和弹窗，用户可以重试或下次启动再恢复
+        // 写库失败：记录**没有**存下来，释放认领让用户可以重试
         await releaseClaim(meta.id, claim.id);
         toast.error(t('recover.failed'));
         return;
       }
-      // 记录已落库：把新记录 id 写回草稿，让下次启动的对账能找到它。
-      // 这一步失败也不能让用户重试——记录已经存下来了，再恢复一次就是重复。
-      // 所以这里吞掉异常，接着走清理流程。
+      // 记录已落库：从这里开始的失败**不能再释放认领**——
+      // 记录已经存下来了，释放认领等于允许另一次恢复再存一遍（重复记录）。
+      // 也不该让用户重试：重试用的是同一个 id，只会覆盖。
       try {
+        // 把新记录 id 写回草稿，让下次启动的对账能找到它
         await linkRecordingDraftRecord(record.id);
       } catch (err) {
         console.error('写回录音草稿记录 id 失败:', err);
@@ -187,9 +189,22 @@ export function RecordingRecoveryPrompt() {
       toast.success(t('recover.restored'));
       // 清理放在最后：前面的步骤任何一处抛错，草稿都还在，
       // 用户可以重试——先清理再抛错就再也恢复不了了。
-      await clearRecordingDraftIfSaved(true);
+      //
+      // 按已知的记录 id 清理（而不是靠草稿里的 recordId 对账）：
+      // 「写回 recordId」这一步失败时草稿里没有 recordId，
+      // 对账找不到记录，草稿会留在盘上，认领过期后下次启动
+      // 又提示恢复同一份音频。
+      //
+      // 清理失败也不能释放认领：记录已经落库，释放了会让下次启动
+      // 又提示恢复同一份音频。认领会在 10 分钟后自动过期。
+      try {
+        const cleared = await clearRecordingDraftByRecord(meta.id, record.id, true);
+        if (!cleared) await clearRecordingDraftIfSaved(true);
+      } catch (err) {
+        console.error('清理录音草稿失败:', err);
+      }
     } catch (err) {
-      // 草稿保留，用户可以重试或手动放弃（释放认领，允许再次尝试）
+      // 记录**没有**存下来：释放认领，让用户可以重试
       await releaseClaim(meta.id, claim.id);
       toast.error(err instanceof Error && 'reason' in err ? t(importErrorKey(err)) : t('recover.failed'));
     } finally {
