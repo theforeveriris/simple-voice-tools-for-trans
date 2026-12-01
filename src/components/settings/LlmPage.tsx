@@ -19,6 +19,7 @@ import type { AppSettings } from '@/types';
 import { SettingsSection, SettingRow } from './rows';
 import { LlmProfilesSection } from './LlmProfilesSection';
 import { LlmUsageSection } from './LlmUsageSection';
+import { GenUiDiagnosticsSection } from './GenUiDiagnosticsSection';
 import { WebSearchSection } from './WebSearchSection';
 import { PromptPage } from './PromptPage';
 import { MemoryPage } from './MemoryPage';
@@ -201,6 +202,9 @@ export function LlmPage({
 
         {/* ⑦ 用量与费用 */}
         <LlmUsageSection settings={settings} />
+
+        {/* ⑧ 交互组件诊断（本机统计） */}
+        <GenUiDiagnosticsSection />
       </motion.div>
 
 

@@ -16,6 +16,7 @@ import { useStore } from '@/store/useStore';
 import { TriangleAlert } from 'lucide-react';
 import { stripGenUiScripts } from './assistantGenuiScript';
 import { auditGenUiA11y, genUiA11yIssueKeys } from './assistantGenuiA11y';
+import { recordGenUiDiagnostics } from './assistantGenuiDiagnostics';
 import {
   GENUI_ACTION_MESSAGE,
   parseGenUiActionIntent,
@@ -301,6 +302,22 @@ export function GenUiBlock({
     if (!report.hasIssues) return [];
     return genUiA11yIssueKeys(report.issues).map((key) => t(key));
   }, [html]);
+
+  // 本机诊断：组件渲染成功 / 超时失败 / 体积 / 主题重建次数
+  const reportedRef = useRef(false);
+  useEffect(() => {
+    if (reportedRef.current) return;
+    reportedRef.current = true;
+    void recordGenUiDiagnostics({
+      rendered: 1,
+      totalChars: html.length,
+      maxChars: html.length,
+    });
+  }, [html]);
+  useEffect(() => {
+    if (loadState !== 'failed') return;
+    void recordGenUiDiagnostics({ failed: 1 });
+  }, [loadState]);
   // 懒挂载：只有进入视口才创建 iframe；离屏后卸载，长对话里不会攒一堆 iframe
   const holderRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -356,8 +373,13 @@ export function GenUiBlock({
   }, [html, retryKey, running, visible]);
 
   // 主题同步：postMessage 更新 iframe 的 CSS 变量
+  const themeKeyRef = useRef(themeKey);
   useEffect(() => {
     pushTheme();
+    if (themeKeyRef.current !== themeKey) {
+      themeKeyRef.current = themeKey;
+      void recordGenUiDiagnostics({ themeResyncs: 1 });
+    }
   }, [pushTheme, themeKey, visible, doc]);
 
   useEffect(() => {
