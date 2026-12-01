@@ -161,6 +161,52 @@ describe('runAssistantDataTool', () => {
     expect(out!.recordIds).toEqual(['a', 'b', 'c']);
   });
 
+  it('excludes duplicate records from trends by default', async () => {
+    // b2 与 b 数据完全一致（同一份录音的副本）
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('get_trends', { metric: 'f0', lastN: 8 }, dupCtx);
+    // 重复的那条被排除，样本仍是 3 条
+    expect(out!.summary).toBe('趋势：F0 中位 · 3 条');
+    expect(out!.text).toContain('已排除 1 条重复记录');
+  });
+
+  it('includes duplicate records when the user explicitly asks', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool(
+      'get_trends',
+      { metric: 'f0', lastN: 8, includeDuplicates: true },
+      dupCtx,
+    );
+    // 4 条都算进去了
+    expect(out!.summary).toBe('趋势：F0 中位 · 4 条');
+    expect(out!.text).toContain('已按用户要求包含全部记录');
+  });
+
+  it('excludes duplicate records from stats by default', async () => {
+    const dupCtx = {
+      ...ctx,
+      records: [
+        ...ctx.records,
+        record('b2', Date.UTC(2026, 10, 3, 11), 'sustained', { medianF0: 175, inTargetPct: 80 }),
+      ],
+    };
+    const out = await runAssistantDataTool('get_stats', { selector: 'all' }, dupCtx);
+    expect(out!.summary).toBe('统计：3 条 · 平均 170 Hz');
+    expect(out!.text).toContain('已排除 1 条重复记录');
+  });
+
   it('reads pinned and page context through get_context', async () => {
     const out = await runAssistantDataTool('get_context', {}, {
       ...ctx,

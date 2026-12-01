@@ -7,6 +7,7 @@
 import type { AnalysisRecord } from '@/types';
 import type { LlmToolSpec } from '@/lib/llm';
 import { resolveRecordSelectors } from './assistantCommands';
+import { duplicateRecordIds } from './assistantDuplicates';
 
 export interface AssistantCommandReport {
   title: string;
@@ -185,8 +186,17 @@ export function buildStatsReport(
   selectors: string[],
   baselineRecordId?: string | null,
   mode?: 'reading' | 'sustained' | 'glide' | null,
+  includeDuplicates = false,
 ): AssistantCommandReport {
-  const resolved = resolveRecordSelectors(selectors, records, baselineRecordId ?? undefined);
+  // 重复记录（同一份录音的副本）默认不参与聚合——算两次会把均值算歪。
+  // 用户明确要求时可以带上（includeDuplicates）。
+  const duplicateIds = includeDuplicates
+    ? new Set<string>()
+    : duplicateRecordIds(records);
+  const pool = duplicateIds.size > 0
+    ? records.filter((r) => !duplicateIds.has(r.id))
+    : records;
+  const resolved = resolveRecordSelectors(selectors, pool, baselineRecordId ?? undefined);
   const matched = mode
     ? resolved.filter((r) => (r.mode ?? 'reading') === mode)
     : resolved;
@@ -233,6 +243,9 @@ export function buildStatsReport(
       : '靶标命中：无靶标数据',
     `总时长 ${durationText(totalSec)} · 平均 ${durationText(totalSec / count)}`,
     ...(modeLine ? [`模式：${modeLine}`] : []),
+    ...(duplicateIds.size > 0
+      ? [`已排除 ${duplicateIds.size} 条重复记录（同一份录音的副本，默认不参与统计）`]
+      : []),
   ];
 
   return {

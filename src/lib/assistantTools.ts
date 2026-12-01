@@ -25,6 +25,7 @@ import {
   type MdcMetric,
 } from './measurement';
 import { buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector } from './assistantCommandRuntime';
+import { duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
 
 export type AssistantToolContext = {
   records: AnalysisRecord[];
@@ -175,6 +176,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
           enum: ['previous', 'baseline'],
           description: '与紧邻的上一周期比较，或与设置中的基线记录比较（可选）',
         },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也算进去。默认 false——重复记录会把均值与斜率算歪；只有用户明确要求「按全部记录算」时才设为 true',
+        },
       },
       required: ['metric'],
     },
@@ -233,6 +239,11 @@ export const ASSISTANT_DATA_TOOLS: LlmToolSpec[] = [
         mode: {
           type: 'string',
           description: '测试模式：reading / sustained / glide，也接受「朗读 / 长音 / 滑音」（可选）',
+        },
+        includeDuplicates: {
+          type: 'boolean',
+          description:
+            '是否把重复记录（同一份录音的副本）也算进去。默认 false——重复记录会把平均值算歪；只有用户明确要求「按全部记录算」时才设为 true',
         },
       },
       required: [],
@@ -490,12 +501,31 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
     : null;
   const from = typeof args.from === 'string' ? args.from : null;
   const to = typeof args.to === 'string' ? args.to : null;
-  const baselineRecordId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
+
+  // 重复记录默认不参与趋势计算（同一份录音算两次会把均值与斜率算歪）。
+  // 这是默认而不是禁止：用户明确要求时可以带上——这时要在结果里说清楚。
+  const includeDuplicates = args.includeDuplicates === true;
+  const duplicateIds = includeDuplicates
+    ? new Set<string>()
+    : duplicateRecordIds(ctx.records);
+  // 基线若本身是重复记录里的副本，要换算成保留的那条（否则基线值取不到）
+  const baselineId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
+  const baselineRecordId = baselineId ? resolveKeptRecordId(ctx.records, baselineId) : null;
+  const records = duplicateIds.size > 0
+    ? ctx.records.filter((r) => !duplicateIds.has(r.id) || r.id === baselineRecordId)
+    : ctx.records;
+
   const options = { lastN, mode, from, to, compare, baselineRecordId };
-  const result = computeTrend(ctx.records, metric, options);
+  const result = computeTrend(records, metric, options);
   let text = formatTrendText(result, options);
   if (compare === 'baseline' && !baselineRecordId) {
     text += '\n未设置基线记录，无法比较基线；可先在分析页把某条记录设为基线。';
+  }
+  if (duplicateIds.size > 0) {
+    text += `\n已排除 ${duplicateIds.size} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
+      + '用户明确要求按全部记录计算时，加上 includeDuplicates=true。';
+  } else if (includeDuplicates) {
+    text += '\n已按用户要求包含全部记录（默认会排除重复记录）。';
   }
   return {
     text,
@@ -590,6 +620,7 @@ export async function runAssistantDataTool(
         selectors,
         ctx.settings.baselineRecordId,
         normalizeModeArg(args.mode),
+        args.includeDuplicates === true,
       );
       return {
         text: report.text,
