@@ -34,7 +34,6 @@ const SILENT_HTML = `<div class="svt-card"><p class="svt-title">静默组件</p>
 /** 带脚本的组件：用来验证授权失效（静态档剥脚本，可运行档保留） */
 const SCRIPTED_HTML = `<div class="svt-card"><p class="svt-title">带脚本</p></div>
 <script>window.__svtRan = true;</script>`;
-
 export function GenUiLab() {
   const [html, setHtml] = useState(DEFAULT_HTML);
   const [live, setLive] = useState(true);

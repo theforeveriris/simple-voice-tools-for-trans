@@ -88,7 +88,17 @@ export function isSameRecording(a: AnalysisRecord, b: AnalysisRecord): boolean {
   // （两次不同的练习可能得到完全一样的统计数字，序列不会。）
   const fpA = seriesFingerprint(a);
   const fpB = seriesFingerprint(b);
-  if (fpA != null && fpB != null && fpA !== fpB) return false;
+  if (fpA != null && fpB != null) {
+    // 两边都有序列：只有逐点完全一致才算同一份。
+    // 有差异 → 两次不同的录音，保留两条。
+    if (!seriesMatches(fpA, fpB)) return false;
+  } else if (fpA != null || fpB != null) {
+    // 只有一边有序列（旧记录 / 导入异常）：没法用序列证明是同一份。
+    // 统计量一样也只是「像」——判成重复会删掉一条真实记录，
+    // 所以宁可两条都留着。
+    return false;
+  }
+  // 两边都没有序列：只能靠统计量（这是兜底路径，容差照旧）。
   // 时长：差异过大肯定不是同一段
   const durA = a.stats.durationSec || a.durationSec || 0;
   const durB = b.stats.durationSec || b.durationSec || 0;
@@ -136,22 +146,28 @@ function modeOf(record: AnalysisRecord): string {
 }
 
 /**
- * 序列指纹：取若干个采样点的音高与音量，拼成一个短字符串。
+ * 序列指纹：整条音高曲线（加上音量）的紧凑摘要。
  *
  * 统计量是量化过的，两次**不同的**练习可能得到完全一样的统计数字
  * （例如都在 120–220 Hz 的目标区间里录到同样的中位数）。序列本身不会——
  * 同一段录音存两遍，序列逐点相同；两次独立练习，序列必然不同。
  *
- * 所以序列是判定的**决定性证据**：两边都有序列且不一致 → 一定不是同一份。
+ * 所以序列是判定的**决定性证据**。
+ *
+ * 指纹取**整条曲线**而不是几个采样点：采样会漏掉差异
+ * （10 点的序列取 8 个点，落在采样点之间的改动就看不见了），
+ * 而漏掉差异意味着「不是同一份」被误判成「是同一份」——
+ * 那会把一条真实的记录从趋势里删掉。
+ *
+ * 摘要用「逐点取整后连起来」的形式，长度与曲线长度成正比；
+ * 比较时按位置逐点比（见 seriesMatches）。
  */
 function seriesFingerprint(record: AnalysisRecord): string | null {
   const f0 = record.series?.f0;
-  if (!Array.isArray(f0) || f0.length < 8) return null;
+  if (!Array.isArray(f0) || f0.length === 0) return null;
   const db = record.series?.rmsDb;
   const parts: string[] = [];
-  // 取 8 个采样点（均匀分布），够区分不同录音又不至于太慢
-  for (let k = 0; k < 8; k += 1) {
-    const i = Math.floor((k * (f0.length - 1)) / 7);
+  for (let i = 0; i < f0.length; i += 1) {
     const pitch = f0[i];
     const level = Array.isArray(db) ? db[i] : null;
     parts.push(
@@ -160,6 +176,16 @@ function seriesFingerprint(record: AnalysisRecord): string | null {
     );
   }
   return parts.join(',');
+}
+
+/**
+ * 两条曲线是否逐点一致。
+ *
+ * 完全相同才算是同一份录音。整条曲线都一样的情况极其罕见，
+ * 所以「不完全一致」就说明是两次不同的录音。
+ */
+function seriesMatches(a: string, b: string): boolean {
+  return a === b;
 }
 
 /**

@@ -144,6 +144,38 @@ describe('assistantDuplicates', () => {
     expect(isSameRecording(a, b)).toBe(true);
   });
 
+  it('采样点之间的差异也能看出来（指纹比的是整条曲线）', () => {
+    // 只在中间几个点上有差异：取 8 个采样点会漏掉其中一部分，
+    // 比整条曲线就能看出来是两次不同的录音
+    const a = recWithSeries('a', 1000, [100, 110, 120, 130, 140, 150, 160, 170, 180, 190]);
+    const b = recWithSeries('b', 2000, [100, 110, 120, 999, 140, 150, 160, 170, 180, 190]);
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
+  it('序列很短时也不靠统计量硬判：曲线不同就不是同一份', () => {
+    // 少于 8 个点的旧记录：指纹仍然生效
+    const a = recWithSeries('a', 1000, [100, 110]);
+    const b = recWithSeries('b', 2000, [100, 999]);
+    expect(isSameRecording(a, b)).toBe(false);
+    // 完全一致才算同一份
+    const c = recWithSeries('c', 3000, [100, 110]);
+    expect(isSameRecording(a, c)).toBe(true);
+  });
+
+  it('只有一边有序列时不敢下结论：保留两条', () => {
+    // 一条有序列、一条没有（旧记录）：无法用序列证明是同一份，
+    // 统计量一样也只是「像」——宁可两条都留着
+    const a = recWithSeries('a', 1000, [100, 110, 120, 130]);
+    const b = rec('b', 2000);
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
+  it('两边都没有序列时靠统计量判定（保守口径）', () => {
+    const a = rec('a', 1000);
+    const b = rec('b', 2000);
+    expect(isSameRecording(a, b)).toBe(true);
+  });
+
   it('嗓音质量的差异能区分两次独立练习', () => {
     // Jitter 差 1.2% —— 超过容差，两次不同的练习
     const a = rec('a', 1000, { jitterPct: 1.0 });

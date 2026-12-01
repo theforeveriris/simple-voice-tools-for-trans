@@ -42,9 +42,12 @@ async function bootLab(page: import('@playwright/test').Page, theme = 'light') {
       const frame = Array.from(document.querySelectorAll('iframe'))
         .find((el) => el.contentWindow === e.source);
       if (!frame?.closest('[data-lab="block"]')) return;
-      // 档位取自消息本身（发送那一刻的快照），不用宿主读 DOM 属性
-      const tier = (e.data as { tier?: string } | null)?.tier === 'live' ? 'live' : 'static';
-      w.__svtMessages?.[tier].push(type);
+      // 档位与文档 id 都取自消息本身（发送那一刻的快照）：
+      // 宿主读 DOM 属性会读到「现在」的档位，iframe 又是复用的，
+      // 旧文档排队中的消息会在换档之后才到。
+      const payload = e.data as { tier?: string; doc?: string } | null;
+      const tier = payload?.tier === 'live' ? 'live' : 'static';
+      w.__svtMessages?.[tier].push(`${payload?.doc ?? '?'}:${type}`);
     });
   }, theme);
   await page.setViewportSize({ width: 720, height: 900 });
@@ -60,13 +63,16 @@ async function bootLab(page: import('@playwright/test').Page, theme = 'light') {
  * 否则静态阶段那条 30ms 延时上报会落在清空之后，被算成运行档的。
  */
 async function resetMessages(page: import('@playwright/test').Page): Promise<void> {
+  // 预览会报两次就绪（load 事件 + 30ms 延时）。等两次都到齐再清空，
+  // 否则延时那条会落在清空之后，被算成运行档的上报。
   await expect.poll(async () => {
-    const msgs = await page.evaluate(() => {
+    const count = await page.evaluate(() => {
       const w = window as unknown as { __svtMessages?: Record<string, string[]> };
-      return w.__svtMessages?.static ?? [];
+      return (w.__svtMessages?.static ?? [])
+        .filter((entry) => entry.endsWith('svt-genui-ready')).length;
     });
-    return msgs.includes('svt-genui-ready');
-  }, { timeout: 10_000 }).toBe(true);
+    return count;
+  }, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   await page.evaluate(() => {
     const w = window as unknown as { __svtMessages?: Record<string, string[]> };
     w.__svtMessages = { static: [], live: [] };
@@ -80,13 +86,31 @@ async function reportedMessages(
 ): Promise<string[]> {
   return page.evaluate((t) => {
     const w = window as unknown as { __svtMessages?: Record<string, string[]> };
-    return w.__svtMessages?.[t] ?? [];
+    // 记录里是「文档 id:消息类型」，这里只取消息类型
+    return (w.__svtMessages?.[t] ?? []).map((entry) => entry.slice(entry.indexOf(':') + 1));
   }, tier);
 }
 
 /** 改组件 HTML（触发内容变化 → 授权失效） */
 async function setHtml(page: import('@playwright/test').Page, html: string): Promise<void> {
   await page.locator('[data-lab="html"]').fill(html);
+}
+
+/**
+ * 实验室里「带脚本」预设的内容。
+ *
+ * 脚本设置 window.__svtRan——用来判断脚本到底有没有执行。
+ * 必须与 src/components/ai/GenUiLab.tsx 里的 SCRIPTED_HTML 一致。
+ */
+const SCRIPTED_HTML = `<div class="svt-card"><p class="svt-title">带脚本</p></div>
+<script>window.__svtRan = true;</script>`;
+
+/** 组件里的脚本有没有执行过（undefined = 没执行） */
+async function scriptRan(page: import('@playwright/test').Page): Promise<boolean | undefined> {
+  return page.frameLocator('[data-lab="block"] iframe')
+    .locator('body')
+    .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan)
+    .catch(() => undefined);
 }
 
 /** 切换可运行档 / 懒挂载 */
@@ -117,14 +141,16 @@ test.describe('交互组件生命周期', () => {
     await expect(block.getByText(/运行中|Running/i)).toHaveCount(0);
   });
 
-  test('改回之前批准过的内容：旧授权也不复活', async ({ page }) => {
+  test('改回之前批准过的内容：旧授权也不复活，旧脚本不执行', async ({ page }) => {
     await bootLab(page);
     const block = page.locator('[data-lab="block"]');
-    const original = '<div class="svt-card"><p class="svt-title">原始内容</p></div>';
-    await setHtml(page, original);
+    // 用「带脚本」预设：脚本会设置 window.__svtRan
+    await page.locator('[data-lab="preset-scripted"]').click();
     await block.scrollIntoViewIfNeeded();
     await block.getByRole('button', { name: /运行|Run/i }).click();
     await expect(block.getByText(/运行中|Running/i)).toBeVisible({ timeout: 10_000 });
+    // 脚本确实跑过了
+    await expect.poll(async () => scriptRan(page), { timeout: 15_000 }).toBe(true);
 
     // 改掉内容：授权失效
     await setHtml(page, '<div class="svt-card"><p class="svt-title">改过的内容</p></div>');
@@ -133,10 +159,12 @@ test.describe('交互组件生命周期', () => {
 
     // 改回原来那份内容：授权**不能**复活——授权被清掉了，
     // 不是「内容对不上」而已。脚本未经新的确认不该再跑。
-    await setHtml(page, original);
+    await setHtml(page, SCRIPTED_HTML);
     await expect(block.getByRole('button', { name: /运行|Run/i }))
       .toBeVisible({ timeout: 10_000 });
     await expect(block.getByText(/运行中|Running/i)).toHaveCount(0);
+    // 静态档：脚本被剥掉，没有跑
+    expect(await scriptRan(page)).toBeUndefined();
   });
 
   test('离屏期间改了内容再回来：脚本未经新的确认不执行', async ({ page }) => {
@@ -144,8 +172,10 @@ test.describe('交互组件生命周期', () => {
     const block = page.locator('[data-lab="block"]');
     // 先用「带脚本」预设跑起来
     await page.locator('[data-lab="preset-scripted"]').click();
+    await block.scrollIntoViewIfNeeded();
     await block.getByRole('button', { name: /运行|Run/i }).click();
     await expect(block.getByText(/运行中|Running/i)).toBeVisible({ timeout: 10_000 });
+    await expect.poll(async () => scriptRan(page), { timeout: 15_000 }).toBe(true);
 
     // 懒挂载 + 滚离视口：iframe 被卸载
     await setToggle(page, 'lazy', true);
@@ -163,10 +193,7 @@ test.describe('交互组件生命周期', () => {
       .toBeVisible({ timeout: 10_000 });
     await expect(block.getByText(/运行中|Running/i)).toHaveCount(0);
     // 新内容未经确认，脚本没跑
-    const ran = await page.frameLocator('[data-lab="block"] iframe')
-      .locator('body')
-      .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan);
-    expect(ran).toBeUndefined();
+    expect(await scriptRan(page)).toBeUndefined();
   });
 
   test('切到静态档再切回可运行档：旧授权不复活', async ({ page }) => {
@@ -217,19 +244,11 @@ test.describe('交互组件生命周期', () => {
 
     // 未运行：脚本被剥掉，iframe 里的窗口没有 __svtRan
     await expect(block.locator('iframe')).toBeVisible({ timeout: 10_000 });
-    const before = await page.frameLocator('[data-lab="block"] iframe')
-      .locator('body')
-      .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan);
-    expect(before).toBeUndefined();
+    expect(await scriptRan(page)).toBeUndefined();
 
     // 点「运行」：授权生效，脚本被注入并执行
     await block.getByRole('button', { name: /运行|Run/i }).click();
-    await expect.poll(async () => {
-      const ran = await page.frameLocator('[data-lab="block"] iframe')
-        .locator('body')
-        .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan);
-      return ran === true;
-    }, { timeout: 15_000 }).toBe(true);
+    await expect.poll(async () => scriptRan(page), { timeout: 15_000 }).toBe(true);
     expect(await reportedMessages(page, 'live')).toContain('svt-genui-ready');
   });
 
@@ -243,8 +262,10 @@ test.describe('交互组件生命周期', () => {
     await block.getByRole('button', { name: /运行|Run/i }).click();
     // 确实报了就绪（否则测到的可能是 loading 阶段超时）——
     // 只看运行档的消息，静态预览的就绪不算数
-    await expect.poll(async () => (await reportedMessages(page, 'live')).includes('svt-genui-ready'))
-      .toBe(true, { timeout: 10_000 });
+    await expect.poll(
+      async () => (await reportedMessages(page, 'live')).includes('svt-genui-ready'),
+      { timeout: 10_000 },
+    ).toBe(true);
     // 宿主确实进了 ready 态（两个阶段的看门狗都显示 Retry 按钮，
     // 只看按钮分不出是哪一步超时）
     await expect(block.locator('[data-genui-state="ready"]')).toHaveCount(1, { timeout: 10_000 });

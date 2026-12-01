@@ -155,7 +155,14 @@ const HEIGHT_SCRIPT = `
       last = h;
       // tier 标在消息里（不是靠宿主读 DOM 属性）：消息是发送那一刻的快照，
       // 宿主读属性会读到「现在」的档位——文档换档时旧消息会被算到新档位上。
-      parent.postMessage({ type: 'svt-genui-height', height: h, tier: window.__svtTier || 'static' }, '*');
+      // docId 标出这份消息来自哪一份文档（iframe 是复用的，旧文档排队中的
+      // 消息可能在换文档之后才到宿主）。
+      parent.postMessage({
+        type: 'svt-genui-height',
+        height: h,
+        tier: window.__svtTier || 'static',
+        doc: window.__svtDoc || '',
+      }, '*');
     }
   };
   window.addEventListener('load', send);
@@ -245,7 +252,13 @@ const THEME_SYNC_SCRIPT = `
   };
   window.addEventListener('message', apply);
   const request = () => {
-    try { parent.postMessage({ type: 'svt-genui-ready', tier: window.__svtTier || 'static' }, '*'); } catch (e) { /* ignore */ }
+    try {
+      parent.postMessage({
+        type: 'svt-genui-ready',
+        tier: window.__svtTier || 'static',
+        doc: window.__svtDoc || '',
+      }, '*');
+    } catch (e) { /* ignore */ }
   };
   window.addEventListener('load', request);
   setTimeout(request, 30);
@@ -269,7 +282,7 @@ function sanitizeLiveScripts(html: string): string {
   );
 }
 
-function buildGenUiDocument(html: string, tier: 'static' | 'live'): string {
+function buildGenUiDocument(html: string, tier: 'static' | 'live', docId: string): string {
   // 让 iframe 内的原生控件（range / checkbox / select / 滚动条）跟随应用深浅模式
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const colorScheme = dark ? 'dark' : 'light';
@@ -288,7 +301,7 @@ function buildGenUiDocument(html: string, tier: 'static' | 'live'): string {
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
     + `<style>:root{color-scheme:${colorScheme};${themeVars()}}${BASE_CSS}</style></head>`
-    + `<body><script>window.__svtTier=${JSON.stringify(tier)};</script>${html}`
+    + `<body><script>window.__svtTier=${JSON.stringify(tier)};window.__svtDoc=${JSON.stringify(docId)};</script>${html}`
     + `<script>${HEIGHT_SCRIPT}</script><script>${LINK_GUARD_SCRIPT}</script>`
     + `<script>${ACTION_BRIDGE_SCRIPT}</script><script>${THEME_SYNC_SCRIPT}</script></body></html>`;
 }
@@ -321,13 +334,29 @@ export function GenUiBlock({
     setConsent(null);
   }
   const running = live && consent?.html === html && consent.live === true;
+  // 文档 id：每次换档或换内容都换一个新的。
+  //
+  // iframe 是**复用**的（只是换 srcDoc），文档换掉后旧文档排队中的消息
+  // 可能还会到宿主（postMessage 是异步投递的）。消息里带上 docId，
+  // 宿主与测试才能分清这条消息来自哪一份文档——否则换档时旧消息会被
+  // 算到新档位上。
+  const [docId, setDocId] = useState(() => 'd0');
+  const [prevDocKey, setPrevDocKey] = useState({ html, running });
+  if (prevDocKey.html !== html || prevDocKey.running !== running) {
+    setPrevDocKey({ html, running });
+    setDocId((prev) => `d${Number(prev.slice(1)) + 1}`);
+  }
   // 文档内容是「渲染期派生」的，不放进 state：
   // 之前存在 state 里，html 变化后要等下一帧才替换——离屏的 iframe 重新挂载时
   // 会先拿到上一份文档（可能还带着已授权的脚本），旧脚本有机会再跑一次。
   // 派生值保证「组件渲染出来的文档」永远对应当前内容。
   const doc = useMemo(
-    () => buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html), running ? 'live' : 'static'),
-    [html, running],
+    () => buildGenUiDocument(
+      running ? sanitizeLiveScripts(html) : stripGenUiScripts(html),
+      running ? 'live' : 'static',
+      docId,
+    ),
+    [html, running, docId],
   );
   // 装载阶段：
   // - 'loading'：iframe 已创建，还没收到任何消息
@@ -443,7 +472,11 @@ export function GenUiBlock({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; height?: unknown; url?: unknown; action?: unknown };
+      const data = e.data as { type?: string; height?: unknown; url?: unknown; action?: unknown; doc?: string };
+      // 旧文档排队中的消息要丢掉：iframe 是复用的，文档换掉之后
+      // 旧文档的消息还可能到宿主（postMessage 异步投递）。
+      // 拿旧文档的高度去改新文档的尺寸，会把组件显示成错误的高度。
+      if (typeof data?.doc === 'string' && data.doc !== docId) return;
       if (data?.type === 'svt-genui-ready') {
         // 组件脚本就绪：补推一次当前主题（避免消息早于脚本就绪而丢失）
         pushTheme();
@@ -468,7 +501,7 @@ export function GenUiBlock({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onActionIntent, pushTheme]);
+  }, [onActionIntent, pushTheme, docId]);
 
   // 看门狗：两个阶段都要有上限，否则组件永远静默就没人卸载它。
   //

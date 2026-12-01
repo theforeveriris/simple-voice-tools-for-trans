@@ -183,8 +183,10 @@ test.describe('组件样例库：结构与安全边界', () => {
     await resetMessages(page);
     await section.getByRole('button', { name: /运行|Run/i }).click();
     // 先确认它确实报了「就绪」——否则测到的可能是 loading 阶段的超时
-    await expect.poll(async () => (await reportedMessages(page, 'genui-silent', 'live')).includes('svt-genui-ready'))
-      .toBe(true, { timeout: 10_000 });
+    await expect.poll(
+      async () => (await reportedMessages(page, 'genui-silent', 'live')).includes('svt-genui-ready'),
+      { timeout: 10_000 },
+    ).toBe(true);
     // 宿主确实进了 ready 态（两个阶段的看门狗都显示 Retry 按钮，
     // 只看按钮分不出是哪一步超时）
     await expect(section.locator('[data-genui-state="ready"]')).toHaveCount(1, { timeout: 10_000 });
