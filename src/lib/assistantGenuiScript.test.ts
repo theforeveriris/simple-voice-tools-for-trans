@@ -106,6 +106,25 @@ describe('stripGenUiScripts', () => {
     expect(out).toContain('href="https://example.com/?a=1&amp;b=2"');
     expect(out).not.toContain('&amp;amp;');
   });
+
+  it('拒掉用控制字符伪装的协议（java&#9;script:）', () => {
+    // 浏览器解析 URL 时会先去掉 tab / 换行，java\tscript: 就成了 javascript:
+    const out = stripGenUiScripts('<a href="java&#9;script:alert(1)">x</a>');
+    expect(out).not.toContain('href');
+  });
+
+  it('拒掉 SVG 里的 xlink:href 伪协议', () => {
+    const out = stripGenUiScripts(
+      '<svg><a xlink:href="java&#9;script:document.body.dataset.x=1"><text y="20">Open</text></a></svg>',
+    );
+    expect(out).not.toContain('xlink:href');
+    expect(out).toContain('<text y="20">Open</text>');
+  });
+
+  it('保留 SVG 的正常 xlink:href', () => {
+    const out = stripGenUiScripts('<svg><a xlink:href="https://example.com/x"><text>x</text></a></svg>');
+    expect(out).toContain('xlink:href="https://example.com/x"');
+  });
 });
 
 describe('neutralizeInfiniteLoops', () => {

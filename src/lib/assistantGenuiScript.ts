@@ -236,6 +236,10 @@ function filterAttrs(attrs: [string, string][]): string {
 function isSafeUrl(value: string): boolean {
   const v = value.trim();
   if (!v) return true;
+  // 控制字符（C0 与 DEL）：浏览器解析 URL 时会先去掉它们，
+  // 于是 `java&#9;script:` 解码成 `java\tscript:` → 浏览器当作 javascript:。
+  // 直接拒掉带控制字符的 URL。
+  if (hasControlChars(v)) return false;
   if (v.startsWith('#') || v.startsWith('/')) return true;
   // 有协议时只放行 http(s) 与受限的 data: / blob:
   const proto = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(v);
@@ -260,6 +264,15 @@ function safeDecode(value: string): string {
   } catch {
     return value;
   }
+}
+
+/** 是否含 C0 控制字符或 DEL（浏览器解析 URL 时会剥掉它们） */
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
 }
 
 /** 属性值转义（防止引号逃逸出属性） */
