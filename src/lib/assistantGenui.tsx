@@ -407,14 +407,25 @@ export function GenUiBlock({
     }, '*');
   }, []);
 
-  useEffect(() => {
-    if (!visible) return;
-    const id = requestAnimationFrame(() => {
-      setHeight(INITIAL_HEIGHT);
-      setLoadState('loading');
-    });
-    return () => cancelAnimationFrame(id);
-  }, [html, retryKey, running, visible]);
+  // 装载状态的复位：在**渲染期**做，不是在 effect 里延后做。
+  //
+  // 延后（rAF / effect）会让 iframe 有机会抢在复位之前上报：
+  // 新文档换上 → iframe 报高度（loadState 变成 'ok'）→ 复位把它改回 'loading'。
+  // 而高度脚本不会重复上报同样的高度，之后就再也等不到 'ok'——
+  // 看门狗 5 秒后判失败，用户看到的是「组件加载失败」，明明内容好好的。
+  //
+  // 渲染期复位严格早于提交（DOM 变更、iframe 换上新文档），
+  // iframe 不可能抢在前面。
+  const [prevDoc, setPrevDoc] = useState(doc);
+  const [prevRetryKey, setPrevRetryKey] = useState(retryKey);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (prevDoc !== doc || prevRetryKey !== retryKey || prevVisible !== visible) {
+    setPrevDoc(doc);
+    setPrevRetryKey(retryKey);
+    setPrevVisible(visible);
+    setLoadState('loading');
+    setHeight(INITIAL_HEIGHT);
+  }
 
   // 主题同步：postMessage 更新 iframe 的 CSS 变量
   const themeKeyRef = useRef(themeKey);
