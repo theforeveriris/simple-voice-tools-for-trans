@@ -110,4 +110,29 @@ export const GALLERY_GENUI: { name: string; html: string; live?: boolean }[] = [
       <p class="svt-muted">当前：<span>160 Hz</span></p>
     </div>`,
   },
+  {
+    // 死循环脚本（可运行档）：永远不结束，也不上报高度——
+    // 注入前会被改成有界循环（上限 1000 次），组件仍能正常结束
+    name: 'genui-hang',
+    live: true,
+    html: `<div class="svt-card"><p class="svt-title">卡死脚本</p></div><script>while(true){}</script>`,
+  },
+  {
+    // 外链：点击后应由宿主拦截并弹确认框
+    name: 'genui-link',
+    html: `<div class="svt-card"><a href="https://example.com/should-not-open">点我</a></div>`,
+  },
+  {
+    // 动作桥：点击后宿主应校验并弹确认卡
+    name: 'genui-action',
+    html: `<div class="svt-card">
+      <p class="svt-title">设目标音高</p>
+      <button data-svt-action="setTarget" data-min="150" data-max="230">应用到设置</button>
+    </div>`,
+  },
+  {
+    // 可访问性问题：空按钮 + div 冒充按钮
+    name: 'genui-a11y',
+    html: `<div class="svt-card"><button></button><div onclick="void 0">点我</div></div>`,
+  },
 ];

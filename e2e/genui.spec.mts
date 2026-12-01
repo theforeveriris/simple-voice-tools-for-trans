@@ -93,4 +93,42 @@ test.describe('组件样例库：结构与安全边界', () => {
       .poll(async () => (await section.locator('iframe').getAttribute('srcdoc')) ?? '', { timeout: 10_000 })
       .toContain('oninput');
   });
+
+  test('模型写的死循环不会冻住应用（注入前被改成有界循环）', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    const section = page.locator('[data-gallery="genui-hang"]');
+    // 点「运行」后脚本真的开始跑 —— 父页面必须仍然活着
+    await section.getByRole('button', { name: /运行|Run/i }).click();
+    // 死循环已被改成有界循环（上限 1000 次）：父页面照常响应
+    const alive = await page.evaluate(() => new Promise((r) => {
+      const t0 = Date.now();
+      setTimeout(() => r(Date.now() - t0), 200);
+    }));
+    expect(alive).toBeLessThan(1500);
+    await expect(page.getByText('组件样例库')).toBeVisible();
+  });
+  test('组件里的外链被宿主拦截，不在 iframe 内直接跳转', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    const section = page.locator('[data-gallery="genui-link"]');
+    const frame = page.frameLocator('[data-gallery="genui-link"] iframe');
+    await frame.locator('a[href]').click();
+    // 宿主弹出确认框（Radix AlertDialog 的 role 是 alertdialog）
+    await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('alertdialog')).toContainText(/浏览器|browser/i);
+  });
+
+  test('可访问性问题会被审查出来并提示', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    const section = page.locator('[data-gallery="genui-a11y"]');
+    await expect(section).toContainText(/可读名称|readable name/i, { timeout: 10_000 });
+  });
+
+  test('动作桥：组件提议的动作由宿主校验（未确认前不生效）', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    const section = page.locator('[data-gallery="genui-action"]');
+    const frame = page.frameLocator('[data-gallery="genui-action"] iframe');
+    await frame.locator('button[data-svt-action]').click();
+    // 宿主的确认卡出现（组件本身不能直接改设置）
+    await expect(page.getByText(/150|230/)).toBeVisible({ timeout: 10_000 });
+  });
 });
