@@ -38,6 +38,7 @@ export const DEV_DOC_SECTIONS: DocSection[] = [
 export const USER_DOCS: DocEntry[] = [
   { file: 'PARAMETERS-GUIDE.md', titleKey: 'settings.docGuideTitle', descKey: 'settings.docGuideDesc' },
   { file: 'REFERENCES.md', titleKey: 'settings.docRefsTitle', descKey: 'settings.docRefsDesc' },
+  { file: 'DECOY-SPACE.md', titleKey: 'settings.docDecoyTitle', descKey: 'settings.docDecoyDesc' },
 ];
 
 /** 开发者文档（算法与架构） */
@@ -58,6 +59,9 @@ export const DEV_DOCS: DocEntry[] = [
   { file: 'GUIDE-PWA.md', titleKey: 'settings.docPwaTitle', descKey: 'settings.docPwaDesc', group: 'guides' },
   { file: 'GUIDE-CAPACITOR.md', titleKey: 'settings.docCapacitorTitle', descKey: 'settings.docCapacitorDesc', group: 'guides' },
   { file: 'GUIDE-DESKTOP.md', titleKey: 'settings.docDesktopTitle', descKey: 'settings.docDesktopDesc', group: 'guides' },
+  { file: 'GUIDE-FDROID.md', titleKey: 'settings.docFdroidTitle', descKey: 'settings.docFdroidDesc', group: 'guides' },
+  { file: 'GUIDE-LOCAL-API.md', titleKey: 'settings.docLocalApiTitle', descKey: 'settings.docLocalApiDesc', group: 'guides' },
+  { file: 'RESEARCH-MOTION-M3.md', titleKey: 'settings.docMotionTitle', descKey: 'settings.docMotionDesc', group: 'architecture' },
   { file: 'RECORDS-FORMAT.md', titleKey: 'settings.docRecordsTitle', descKey: 'settings.docRecordsDesc', group: 'format' },
 ];
 
