@@ -736,6 +736,8 @@ export const zhTW = {
   'assistant.genuiRetry': '重試',
   'assistant.genuiRun': '執行程式',
   'assistant.genuiStatic': '靜態預覽（腳本未執行）',
+  'assistant.genuiRunHint': '點擊執行後才會執行元件裡的腳本',
+  'assistant.genuiRunning': '執行中',
   'assistant.genuiOpenLink': '在瀏覽器中開啟',
   'assistant.genuiLinkConfirm': 'AI 元件中的連結要在瀏覽器中開啟，確定嗎？',
   'assistant.genuiTruncated': '回答被截斷，元件可能不完整',

@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
+import { stripGenUiScripts } from './assistantGenuiScript';
 
 /** 单条组件 HTML 上限：超过就省略，避免把对话撑爆 */
 const MAX_GENUI_CHARS = 48_000;
@@ -164,10 +165,12 @@ function buildGenUiDocument(html: string): string {
     + `<body>${html}<script>${HEIGHT_SCRIPT}</script></body></html>`;
 }
 
-export function GenUiBlock({ html }: { html: string }) {
+export function GenUiBlock({ html, live = false }: { html: string; live?: boolean }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
-  const [doc, setDoc] = useState(() => buildGenUiDocument(html));
+  // 运行档：live 组件默认未运行（等用户点「运行」）；静态档永远剥掉脚本
+  const [running, setRunning] = useState(false);
+  const [doc, setDoc] = useState(() => buildGenUiDocument(stripGenUiScripts(html)));
   // 看门狗状态：'pending' 等待首个高度上报，'ok' 已就绪，'failed' 超时/异常
   const [loadState, setLoadState] = useState<'pending' | 'ok' | 'failed'>('pending');
   const [retryKey, setRetryKey] = useState(0);
@@ -179,12 +182,12 @@ export function GenUiBlock({ html }: { html: string }) {
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      setDoc(buildGenUiDocument(html));
+      setDoc(buildGenUiDocument(running ? html : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
       setLoadState('pending');
     });
     return () => cancelAnimationFrame(id);
-  }, [html, themeKey, retryKey]);
+  }, [html, themeKey, retryKey, running]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -236,6 +239,23 @@ export function GenUiBlock({ html }: { html: string }) {
       className="my-3 overflow-hidden rounded-2xl bg-card p-3 shadow-[0_2px_10px_rgba(28,25,45,0.05)]"
       onClick={(e) => e.stopPropagation()}
     >
+      {live && !running && (
+        <div className="mb-2 flex items-center gap-2 rounded-xl bg-surface-hi/60 px-2.5 py-1.5 text-[10px] text-ink-2">
+          <span className="min-w-0 flex-1">{t('assistant.genuiRunHint')}</span>
+          <button
+            type="button"
+            onClick={() => setRunning(true)}
+            className="shrink-0 rounded-full bg-accent px-2.5 py-1 font-medium text-on-accent transition-opacity hover:opacity-90"
+          >
+            {t('assistant.genuiRun')}
+          </button>
+        </div>
+      )}
+      {live && running && (
+        <div className="mb-2 flex items-center gap-1.5 rounded-xl bg-surface-hi/60 px-2.5 py-1.5 text-[10px] text-ink-2">
+          <span className="min-w-0 flex-1 truncate">{t('assistant.genuiRunning')}</span>
+        </div>
+      )}
       <iframe
         key={retryKey}
         ref={iframeRef}

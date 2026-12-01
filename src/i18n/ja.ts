@@ -737,6 +737,8 @@ export const ja = {
   'assistant.genuiRetry': '再試行',
   'assistant.genuiRun': 'コンポーネントを実行',
   'assistant.genuiStatic': '静的プレビュー（スクリプトは未実行）',
+  'assistant.genuiRunHint': 'タップしてから実行されます（スクリプトは実行後にのみ動作）',
+  'assistant.genuiRunning': '実行中',
   'assistant.genuiOpenLink': 'ブラウザーで開く',
   'assistant.genuiLinkConfirm': 'AI コンポーネント内のリンクをブラウザーで開きますか？',
   'assistant.genuiTruncated': '回答が途中で切れたため、コンポーネントが不完全です',

@@ -5,6 +5,7 @@
  * - `trend://` 多记录趋势图
  * - `compare://` 两条记录并排对比
  * - ```genui 围栏是站点渲染的沙箱 HTML 组件（见 assistantGenui.tsx）
+ * - ```genui-live 围栏允许组件内脚本运行（需用户点击“运行”）
  * - 未闭合的 genui 围栏在流式输出期间返回 pending，避免把半截 HTML 当正文
  *
  * 纯字符串层，可单测；不依赖 window / React。
@@ -17,11 +18,11 @@ import {
 export type AssistantPart =
   | { type: 'md'; content: string }
   | AssistantChartPart
-  | { type: 'genui'; content: string }
+  | { type: 'genui'; content: string; live?: boolean }
   | { type: 'genui-pending' };
 
-const GENUI_FENCE = /```genui[ \t]*\r?\n([\s\S]*?)```/gi;
-const GENUI_OPEN = /```genui[ \t]*\r?\n/i;
+const GENUI_FENCE = /```genui(-live)?[ \t]*\r?\n([\s\S]*?)```/gi;
+const GENUI_OPEN = /```genui(-live)?[ \t]*\r?\n/i;
 
 export function renderAssistantMessage(text: string): AssistantPart[] {
   const out: AssistantPart[] = [];
@@ -39,8 +40,9 @@ export function renderAssistantMessage(text: string): AssistantPart[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     pushMd(text.slice(last, m.index));
-    const html = m[1].trim();
-    if (html) out.push({ type: 'genui', content: html });
+    const html = m[2].trim();
+    const live = m[1]?.toLowerCase() === '-live';
+    if (html) out.push(live ? { type: 'genui', content: html, live: true } : { type: 'genui', content: html });
     last = m.index + m[0].length;
   }
 

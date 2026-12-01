@@ -736,6 +736,8 @@ export const en = {
   'assistant.genuiRetry': 'Retry',
   'assistant.genuiRun': 'Run component',
   'assistant.genuiStatic': 'Static preview (script not running)',
+  'assistant.genuiRunHint': 'Tap to run — the component’s script only runs after you click',
+  'assistant.genuiRunning': 'Running',
   'assistant.genuiOpenLink': 'Open in browser',
   'assistant.genuiLinkConfirm': 'Open this link from an AI component in your browser?',
   'assistant.genuiTruncated': 'The reply was truncated — the component may be incomplete',

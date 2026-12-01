@@ -54,4 +54,24 @@ describe('renderAssistantMessage', () => {
     const parts = renderAssistantMessage('A\n```genui\n<b>1</b>\n```\nB\n```genui\n<i>2</i>\n```\nC');
     expect(parts.map((p) => p.type)).toEqual(['md', 'genui', 'md', 'genui', 'md']);
   });
+
+  it('genui-live 围栏标记为可运行档', () => {
+    const parts = renderAssistantMessage('```genui-live\n<div>x</div>\n```');
+    expect(parts).toEqual([{ type: 'genui', content: '<div>x</div>', live: true }]);
+  });
+
+  it('普通 genui 不是可运行档', () => {
+    const parts = renderAssistantMessage('```genui\n<div>x</div>\n```');
+    expect(parts[0]).toEqual({ type: 'genui', content: '<div>x</div>' });
+  });
+
+  it('genui-live 大小写不敏感', () => {
+    const parts = renderAssistantMessage('```GenUI-Live\n<div>x</div>\n```');
+    expect(parts[0]).toMatchObject({ type: 'genui', live: true });
+  });
+
+  it('流式输出中未闭合的 genui-live 也返回 pending', () => {
+    const parts = renderAssistantMessage('说明\n```genui-live\n<div>半截');
+    expect(parts.map((p) => p.type)).toEqual(['md', 'genui-pending']);
+  });
 });

@@ -737,6 +737,8 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'assistant.genuiRetry': '復試',
   'assistant.genuiRun': '行器',
   'assistant.genuiStatic': '靜觀（腳本未行）',
+  'assistant.genuiRunHint': '按而行之，器中之腳本乃後行',
+  'assistant.genuiRunning': '行中',
   'assistant.genuiOpenLink': '就覽器啟之',
   'assistant.genuiLinkConfirm': 'AI 器中之鏈可就覽器啟乎？',
   'assistant.genuiTruncated': '答被截，器或不完',

@@ -736,6 +736,8 @@ export const fr = {
   'assistant.genuiRetry': 'Réessayer',
   'assistant.genuiRun': 'Exécuter le composant',
   'assistant.genuiStatic': 'Aperçu statique (script non exécuté)',
+  'assistant.genuiRunHint': 'Touchez pour exécuter — le script du composant ne s’exécute qu’ensuite',
+  'assistant.genuiRunning': 'En cours',
   'assistant.genuiOpenLink': 'Ouvrir dans le navigateur',
   'assistant.genuiLinkConfirm': 'Ouvrir ce lien d’un composant IA dans le navigateur ?',
   'assistant.genuiTruncated': 'La réponse a été tronquée — le composant peut être incomplet',

@@ -737,6 +737,8 @@ export const zhCN = {
   'assistant.genuiRetry': '重试',
   'assistant.genuiRun': '运行组件',
   'assistant.genuiStatic': '静态预览（脚本未运行）',
+  'assistant.genuiRunHint': '点击运行后才会执行组件里的脚本',
+  'assistant.genuiRunning': '运行中',
   'assistant.genuiOpenLink': '在浏览器中打开',
   'assistant.genuiLinkConfirm': 'AI 组件里的链接要在浏览器中打开，确定吗？',
   'assistant.genuiTruncated': '回答被截断，组件可能不完整',

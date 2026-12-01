@@ -193,7 +193,8 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 不要用 genui 重画已有原生图表；不要把 record:// / trend:// / compare:// 放进 genui 或代码块。',
   '【genui 交互组件】',
   '- 只在原生图表 + Markdown 不够时使用：滑块、开关、对比切换、计算器、可点选面板；普通解释不要用 genui。',
-  '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；每条回复最多 2 个，单个 ≤ 48KB；可写内联 <style>/<script>（沙箱运行，不能访问应用数据）。',
+  '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；每条回复最多 2 个，单个 ≤ 48KB；可写内联 <style>（沙箱运行，不能访问应用数据）。',
+  '- ```genui 是静态档：组件里的 <script> 与 on* 事件属性会被剥掉，只展示外观。确实需要脚本（滑块联动、计算器）才用 ```genui-live：用户点「运行」后才会执行脚本。默认用 ```genui。',
   '- 外层卡片、背景、圆角、阴影由站点提供：根节点直接写内容，不要再包卡片/背景/阴影。',
   '- 颜色只用 CSS 变量：文字 --c-ink / --c-ink-2，主色 --c-accent，浅底 --c-accent-soft，卡片 --c-card，次级底 --c-surface-hi，分隔线 --c-line；透明度用 rgb(var(--c-xxx-rgb) / 0.1)。不要写死黑白/亮色，不要渐变或多套强调色，不要外链图片/字体/图标。',
   '- 版式：宽度 100%，不要固定宽度或横向滚动；内边距 12–14px，元素间距 8–12px，圆角 12–16px；正文 13px/1.6，标题 14px/600，辅助 11px，数字 tabular-nums；标题最多两级。',
@@ -441,7 +442,7 @@ const MessageBody = memo(function MessageBody({ text }: { text: string }) {
           );
         }
         if (p.type === 'genui') {
-          return <GenUiBlock key={i} html={p.content} />;
+          return <GenUiBlock key={i} html={p.content} live={p.live === true} />;
         }
         if (p.type === 'genui-pending') {
           return (
