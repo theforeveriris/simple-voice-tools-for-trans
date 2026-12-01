@@ -294,22 +294,61 @@ export function idbTransaction<T>(
       return;
     }
     let result: T | undefined;
-    let failed = false;
-    tx.oncomplete = () => resolve(failed ? false : (result as T));
-    tx.onerror = () => reject(tx.error ?? new Error('Transaction failed'));
-    tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    // 「主动放弃」与「真的出错」要分开：
+    // 主动放弃时我们调用 tx.abort()，事务会触发 onerror / onabort ——那是
+    // **预期**的结果，不该当成错误 reject（否则「草稿已被别人认领」会变成
+    // 一个异常，而不是一个「false」）。
+    let aborted = false;
+    let failure: unknown = null;
+    let settled = false;
+    const settleFalse = () => {
+      if (settled) return;
+      settled = true;
+      resolve(false);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      if (aborted) resolve(false);
+      else resolve(result as T);
+    };
+    tx.onerror = () => {
+      // 主动放弃也会触发 onerror：那是预期结果
+      if (aborted) {
+        settleFalse();
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      reject(tx.error ?? new Error('Transaction failed'));
+    };
+    tx.onabort = () => {
+      if (aborted) {
+        settleFalse();
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      reject(tx.error ?? failure ?? new Error('Transaction aborted'));
+    };
     void (async () => {
       try {
         const value = await fn(tx);
         if (value === false) {
           // 放弃：回滚，不写入任何东西
-          failed = true;
-          tx.abort();
+          aborted = true;
+          try {
+            tx.abort();
+          } catch {
+            // 事务已经结束了
+            resolve(false);
+          }
           return;
         }
         result = value;
       } catch (err) {
-        failed = true;
+        failure = err;
+        aborted = true;
         try {
           tx.abort();
         } catch {
