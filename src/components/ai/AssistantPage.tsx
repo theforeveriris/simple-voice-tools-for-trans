@@ -1398,10 +1398,15 @@ export function AssistantPage() {
       });
     };
     try {
+      // 结束原因：输出撞到 max_tokens 时回复不完整，末尾给用户一条提示
+      let truncated = false;
       const reply = await llmChatStreamMessages(cfg, turns, {
         feature: 'assistant',
         signal: controller.signal,
         system: sys,
+        onStopReason: (reason) => {
+          if (reason === 'length') truncated = true;
+        },
         onDelta: (acc) => {
           textAcc = acc;
           setStreamText(acc);
@@ -1511,6 +1516,10 @@ export function AssistantPage() {
             }
           }
         }
+      }
+      // 输出被 max_tokens 截断：明确提示内容不完整（围栏未闭合时组件也会缺半截）
+      if (truncated) {
+        finalReply = `${finalReply}\n\n> ${t('assistant.assistantTruncated')}`;
       }
       saveAssistantDraft(convId, {
         content: finalReply,

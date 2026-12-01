@@ -742,6 +742,7 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'assistant.genuiOpenLink': '就覽器啟之',
   'assistant.genuiLinkConfirm': 'AI 器中之鏈可就覽器啟乎？',
   'assistant.genuiTruncated': '答被截，器或不完',
+  'assistant.assistantTruncated': '答以長之限而截，其辭或不完。',
   'assistant.genuiActionConfirm': '果行此操乎？',
   'assistant.genuiActionUnknown': '所操未可',
   'garden.title': '花園',

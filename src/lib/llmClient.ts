@@ -284,7 +284,18 @@ export interface LlmStreamOptions {
   onThink?: (accumulated: string) => void;
   /** Token 用量归账功能名（省略则不计） */
   feature?: LlmFeature;
+  /**
+   * 结束原因回调。
+   *
+   * 'length' 表示输出被 max_tokens 截断（OpenAI finish_reason=length /
+   * Anthropic stop_reason=max_tokens）——调用方据此提示用户内容不完整，
+   * 而不是让用户对着半截回复猜。非流式响应也会回调。
+   */
+  onStopReason?: (reason: LlmStopReason) => void;
 }
+
+/** 结束原因：正常结束 / 被输出长度上限截断 / 其他服务商给出的原因 */
+export type LlmStopReason = 'stop' | 'length' | 'other';
 
 /**
  * OpenAI 兼容 chat 调用（SSE 流式）：训练建议 / 周报共用，逐字回调 onDelta，
@@ -309,7 +320,7 @@ export async function llmChatStreamMessages(
   turns: { role: 'user' | 'assistant'; content: string }[],
   opts: LlmStreamOptions & { system?: string } = {},
 ): Promise<string> {
-  const { temperature = 0.3, signal, onDelta, onThink, feature, system = '' } = opts;
+  const { temperature = 0.3, signal, onDelta, onThink, feature, system = '', onStopReason } = opts;
   // 流式开关：档案级（端点不支持 SSE 时关掉）；服务商忽略 stream 参数也会自动退回整体解析
   const wantStream = cfg.stream !== false;
   const body = buildChatBody(cfg, system, turns, wantStream, temperature);
@@ -339,6 +350,11 @@ export async function llmChatStreamMessages(
     if (!content.trim()) throw new Error('Empty response');
     const think = responseThink(cfg, data);
     if (think) onThink?.(think);
+    // 非流式：结束原因只看响应体
+    const rawStop = cfg.protocol === 'anthropic'
+      ? anthropicStopReason(data)
+      : openAiFinishReason(data);
+    onStopReason?.(normalizeStopReason(rawStop));
     trackUsage(feature, cfg, system, joined, content, extractUsage(cfg, data));
     onDelta?.(content);
     return content;
@@ -354,6 +370,8 @@ export async function llmChatStreamMessages(
   let usageIn: number | null = null;
   let usageOut: number | null = null;
   let finished = false;
+  // 结束原因：流式时从最后一个带 finish_reason / stop_reason 的块里取
+  let stopReason: LlmStopReason = 'stop';
   try {
     while (!finished) {
       const { value, done } = await reader.read();
@@ -386,19 +404,28 @@ export async function llmChatStreamMessages(
               think += delta.thinking;
               onThink?.(think);
             }
-          } else if (type === 'message_start' || type === 'message_delta') {
-            const u = (type === 'message_start'
-              ? (obj.message as { usage?: Record<string, unknown> } | undefined)?.usage
-              : obj.usage) as Record<string, unknown> | undefined;
+          } else if (type === 'message_delta') {
+            // Anthropic 的 stop_reason 出现在 message_delta 块里
+            if (typeof obj.stop_reason === 'string') {
+              stopReason = normalizeStopReason(obj.stop_reason);
+            }
+            const u = obj.usage as Record<string, unknown> | undefined;
+            const inp = typeof u?.input_tokens === 'number' ? u.input_tokens : null;
+            const out = typeof u?.output_tokens === 'number' ? u.output_tokens : null;
+            if (inp != null) usageIn = inp;
+            if (out != null) usageOut = out;
+          } else if (type === 'message_start') {
+            const u = (obj.message as { usage?: Record<string, unknown> } | undefined)?.usage;
             const inp = typeof u?.input_tokens === 'number' ? u.input_tokens : null;
             const out = typeof u?.output_tokens === 'number' ? u.output_tokens : null;
             if (inp != null) usageIn = inp;
             if (out != null) usageOut = out;
           }
         } else {
-          const delta = (obj as {
-            choices?: { delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown } }[];
-          }).choices?.[0]?.delta;
+          const choice = (obj as {
+            choices?: { delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }; finish_reason?: unknown }[];
+          }).choices?.[0];
+          const delta = choice?.delta;
           if (typeof delta?.content === 'string' && delta.content) {
             content += delta.content;
             onDelta?.(content);
@@ -407,6 +434,9 @@ export async function llmChatStreamMessages(
           if (typeof r === 'string' && r) {
             think += r;
             onThink?.(think);
+          }
+          if (typeof choice?.finish_reason === 'string') {
+            stopReason = normalizeStopReason(choice.finish_reason);
           }
           const real = extractUsage(cfg, obj);
           if (real) {
@@ -424,8 +454,34 @@ export async function llmChatStreamMessages(
   const usage: LlmUsageReal | null = usageIn != null && usageOut != null
     ? { promptTokens: usageIn, completionTokens: usageOut }
     : null;
+  onStopReason?.(stopReason);
   trackUsage(feature, cfg, system, joined, content, usage);
   return content;
+}
+
+/**
+ * 归一化结束原因。
+ *
+ * OpenAI 兼容：choices[0].finish_reason（length = 撞到 max_tokens）；
+ * Anthropic：stop_reason（max_tokens = 撞到 max_tokens）。
+ * 其他服务商可能给出自定义字符串，一律归为 'other'。
+ */
+export function normalizeStopReason(raw: unknown): LlmStopReason {
+  if (typeof raw !== 'string' || !raw) return 'stop';
+  if (raw === 'length' || raw === 'max_tokens') return 'length';
+  if (raw === 'stop' || raw === 'end_turn' || raw === 'stop_sequence') return 'stop';
+  return 'other';
+}
+
+/** 从 OpenAI 兼容响应体里取 finish_reason */
+function openAiFinishReason(data: unknown): unknown {
+  const choices = (data as { choices?: { finish_reason?: unknown }[] } | null)?.choices;
+  return Array.isArray(choices) ? choices[0]?.finish_reason : undefined;
+}
+
+/** 从 Anthropic 响应体里取 stop_reason */
+function anthropicStopReason(data: unknown): unknown {
+  return (data as { stop_reason?: unknown } | null)?.stop_reason;
 }
 
 /**

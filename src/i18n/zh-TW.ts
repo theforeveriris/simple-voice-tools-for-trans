@@ -741,6 +741,7 @@ export const zhTW = {
   'assistant.genuiOpenLink': '在瀏覽器中開啟',
   'assistant.genuiLinkConfirm': 'AI 元件中的連結要在瀏覽器中開啟，確定嗎？',
   'assistant.genuiTruncated': '回答被截斷，元件可能不完整',
+  'assistant.assistantTruncated': '回答因長度上限被截斷，內容可能不完整。',
   'assistant.genuiActionConfirm': '確認執行該操作？',
   'assistant.genuiActionUnknown': '不支援的操作',
   'garden.title': '花園',

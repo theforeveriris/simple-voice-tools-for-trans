@@ -742,6 +742,7 @@ export const ja = {
   'assistant.genuiOpenLink': 'ブラウザーで開く',
   'assistant.genuiLinkConfirm': 'AI コンポーネント内のリンクをブラウザーで開きますか？',
   'assistant.genuiTruncated': '回答が途中で切れたため、コンポーネントが不完全です',
+  'assistant.assistantTruncated': '出力が上限に達して切れたため、内容は不完全です。',
   'assistant.genuiActionConfirm': 'この操作を実行しますか？',
   'assistant.genuiActionUnknown': '未対応の操作です',
   'garden.title': '庭園',

@@ -741,6 +741,7 @@ export const fr = {
   'assistant.genuiOpenLink': 'Ouvrir dans le navigateur',
   'assistant.genuiLinkConfirm': 'Ouvrir ce lien d’un composant IA dans le navigateur ?',
   'assistant.genuiTruncated': 'La réponse a été tronquée — le composant peut être incomplet',
+  'assistant.assistantTruncated': 'La réponse a été tronquée par la limite de sortie — elle peut être incomplète.',
   'assistant.genuiActionConfirm': 'Exécuter cette action ?',
   'assistant.genuiActionUnknown': 'Action non prise en charge',
   'garden.title': 'Jardin',

@@ -741,6 +741,7 @@ export const en = {
   'assistant.genuiOpenLink': 'Open in browser',
   'assistant.genuiLinkConfirm': 'Open this link from an AI component in your browser?',
   'assistant.genuiTruncated': 'The reply was truncated — the component may be incomplete',
+  'assistant.assistantTruncated': 'The reply was cut off by the output limit — it may be incomplete.',
   'assistant.genuiActionConfirm': 'Run this action?',
   'assistant.genuiActionUnknown': 'Unsupported action',
   'garden.title': 'Garden',
