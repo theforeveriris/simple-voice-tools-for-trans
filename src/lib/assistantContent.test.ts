@@ -90,4 +90,23 @@ describe('renderAssistantMessage', () => {
     const parts = renderAssistantMessage('```genui\n<div>ok</div>\n```', { final: true });
     expect(parts).toEqual([{ type: 'genui', content: '<div>ok</div>' }]);
   });
+
+  it('解析 widget 围栏为结构化组件', () => {
+    const parts = renderAssistantMessage('前\n```widget\n{"type":"note","note":{"text":"hi"}}\n```\n后');
+    expect(parts.map((p) => p.type)).toEqual(['md', 'widget', 'md']);
+    const widget = parts[1];
+    expect(widget.type === 'widget' && widget.widget.type).toBe('note');
+  });
+
+  it('非法 widget 围栏降级为普通文本', () => {
+    const parts = renderAssistantMessage('```widget\n{"type":"iframe"}\n```');
+    expect(parts.every((p) => p.type === 'md')).toBe(true);
+  });
+
+  it('widget 与 genui 混排时各自解析', () => {
+    const parts = renderAssistantMessage(
+      '```widget\n{"type":"note","note":{"text":"a"}}\n```\n```genui\n<b>b</b>\n```',
+    );
+    expect(parts.map((p) => p.type)).toEqual(['widget', 'genui']);
+  });
 });

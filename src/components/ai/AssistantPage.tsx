@@ -82,6 +82,7 @@ import { loadTavilyKey, subscribeTavilyKey } from '@/lib/webSearch';
 import { renderAssistantMessage } from '@/lib/assistantContent';
 import { protectGenuiBlocks, restoreGenuiBlocks } from '@/lib/assistantGenuiProtect';
 import { GenUiBlock } from '@/lib/assistantGenui';
+import { WidgetBlock } from './WidgetBlock';
 import { ContextPanel } from '@/components/ai/ContextPanel';
 import { MemorySavedCard } from '@/components/ai/MemorySavedCard';
 import { ActionCard } from '@/components/ai/ActionCard';
@@ -192,6 +193,10 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张，同一记录最多 2 种图；不要每段都配图，也不要用文字重复图里已能看出的所有数字。',
   '- 说明文字要写「看什么」（如「句中段稳定在 150–170 Hz」），不要只写「图表」「F0 图」。',
   '- 不要用 genui 重画已有原生图表；不要把 record:// / trend:// / compare:// 放进 genui 或代码块。',
+  '【结构化组件 widget】',
+  '- 需要交互控件（指标网格 / 滑块 / 开关 / 分段选择 / 表格 / 提示条）时，优先用 ```widget 围栏放一个 JSON 对象，由站点渲染：主题、可访问性、响应式都由站点保证，也更省 token。',
+  '- 支持的 type：metrics（metrics: [{label,value,unit?,emphasis?}]）、slider（slider: {min,max,step?,value?,label?,unit?}）、switch（switch: {checked?,label?}）、segmented（segmented: {options:[{id,label}],value?,label?}）、table（table: {columns:[],rows:[[]]}）、note（note: {text,tone?:neutral|info|success|warning|error}）。可另加 title / description。',
+  '- widget 只表达交互与展示，不会读取用户数据；数据必须来自工具结果。纯文字能讲清就不要用 widget。',
   '【genui 交互组件】',
   '- 只在原生图表 + Markdown 不够时使用：滑块、开关、对比切换、计算器、可点选面板；普通解释不要用 genui。',
   '- 用 ```genui 围栏包一个 HTML 片段；不要 doctype/html/head/body；不要外链资源、网络请求或表单提交；每条回复最多 2 个，单个 ≤ 48KB；可写内联 <style>（沙箱运行，不能访问应用数据）。',
@@ -452,6 +457,9 @@ const MessageBody = memo(function MessageBody({ text, final = true }: { text: st
         }
         if (p.type === 'genui') {
           return <GenUiBlock key={i} html={p.content} live={p.live === true} />;
+        }
+        if (p.type === 'widget') {
+          return <WidgetBlock key={i} widget={p.widget} />;
         }
         if (p.type === 'genui-pending') {
           return (
