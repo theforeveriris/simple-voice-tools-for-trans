@@ -5,6 +5,7 @@ import {
   duplicateRecordIds,
   findDuplicateGroups,
   isSameRecording,
+  keeperMap,
   resolveKeptRecordId,
   withoutDuplicateRecords,
 } from './assistantDuplicates';
@@ -198,5 +199,37 @@ describe('assistantDuplicates', () => {
     expect(countDuplicatesInScope(records, dupes, { mode: 'reading' })).toBe(1);
     expect(countDuplicatesInScope(records, dupes, { mode: 'sustained' })).toBe(1);
     expect(countDuplicatesInScope(records, dupes, {})).toBe(2);
+  });
+
+  it('时长差在容差内的两条也能归到一组（分桶不能拆散可接受的配对）', () => {
+    // 10.0s 与 10.1s：判定允许 0.15s 的时长差，
+    // 如果分桶按时长取整，这两条会被分到不同的桶里，永远比不到
+    const a = rec('a', 1000, { durationSec: 10 });
+    const b = rec('b', 2000, { durationSec: 10.1 });
+    expect(isSameRecording(a, b)).toBe(true);
+    const groups = findDuplicateGroups([a, b]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].ids.sort()).toEqual(['a', 'b']);
+  });
+
+  it('中位音高差在容差内的两条也能归到一组', () => {
+    const a = rec('a', 1000, { medianF0: 165 });
+    const b = rec('b', 2000, { medianF0: 167 });
+    expect(isSameRecording(a, b)).toBe(true);
+    expect(findDuplicateGroups([a, b])).toHaveLength(1);
+  });
+
+  it('小数位不同的曲线不被当成同一条（指纹不能把差异抹掉）', () => {
+    // 100.1 与 100.2 取整到整数后一样——那就把一条不同的录音判成重复了
+    const a = recWithSeries('a', 1000, [100.1, 110.1, 120.1, 130.1]);
+    const b = recWithSeries('b', 2000, [100.2, 110.2, 120.2, 130.2]);
+    expect(isSameRecording(a, b)).toBe(false);
+  });
+
+  it('副本能换算成保留的那条', () => {
+    const records = [rec('a', 1000), rec('b', 2000)];
+    const map = keeperMap(records);
+    expect(map.get('b')).toBe('a');
+    expect(map.get('a')).toBeUndefined();
   });
 });

@@ -158,6 +158,10 @@ export function RecordingRecoveryPrompt() {
       delete record.note;
       record.createdAt = meta.startedAt;
       if (MODES.includes(meta.mode)) record.mode = meta.mode;
+      // 记录 id 由草稿 id 派生（而不是随机 UUID）：
+      // 恢复失败后重试时用的是**同一个 id**，addRecord 会覆盖同 id 的记录，
+      // 不会多出一条几乎一样的记录——这正是重复记录的一个来源。
+      record.id = `rec_${meta.id}`;
 
       const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
       if (!saved) {
@@ -166,8 +170,14 @@ export function RecordingRecoveryPrompt() {
         toast.error(t('recover.failed'));
         return;
       }
-      // 先把新记录 id 写回草稿，再等记录与音频都落库后清理
-      await linkRecordingDraftRecord(record.id);
+      // 记录已落库：把新记录 id 写回草稿，让下次启动的对账能找到它。
+      // 这一步失败也不能让用户重试——记录已经存下来了，再恢复一次就是重复。
+      // 所以这里吞掉异常，接着走清理流程。
+      try {
+        await linkRecordingDraftRecord(record.id);
+      } catch (err) {
+        console.error('写回录音草稿记录 id 失败:', err);
+      }
       setDraft(null);
       // 应用锁切换会卸载/重挂本组件；清掉扫描缓存，避免恢复后再次弹出
       startupScan = Promise.resolve(null);

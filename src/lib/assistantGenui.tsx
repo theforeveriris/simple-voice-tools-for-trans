@@ -10,7 +10,7 @@
  * 保存，重新打开时按当前主题重新套壳渲染。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
 import { TriangleAlert } from 'lucide-react';
@@ -346,6 +346,18 @@ export function GenUiBlock({
     setPrevDocKey({ html, running });
     setDocId((prev) => `d${Number(prev.slice(1)) + 1}`);
   }
+  // 当前文档 id 的 ref：消息监听器是在 effect 里注册的（被动），
+  // 而 effect 可能比新文档的首条消息晚跑——那时监听器读到的还是
+  // 旧 docId，会把**新**文档的合法消息当成旧消息丢掉。
+  // （HEIGHT_SCRIPT 只在高度变化时上报，首条被丢就再也等不到 'ok'，
+  // 看门狗 5 秒后把好好的组件判成加载失败。）
+  // 用 ref 存当前值：监听器读 ref 永远是最新的，不需要重新注册。
+  // 用 useLayoutEffect 而不是渲染期赋值：渲染期改 ref 是 React 禁止的，
+  // 而 layout effect 在浏览器绘制前同步执行——比 iframe 的消息早到。
+  const docIdRef = useRef(docId);
+  useLayoutEffect(() => {
+    docIdRef.current = docId;
+  }, [docId]);
   // 文档内容是「渲染期派生」的，不放进 state：
   // 之前存在 state 里，html 变化后要等下一帧才替换——离屏的 iframe 重新挂载时
   // 会先拿到上一份文档（可能还带着已授权的脚本），旧脚本有机会再跑一次。
@@ -476,7 +488,10 @@ export function GenUiBlock({
       // 旧文档排队中的消息要丢掉：iframe 是复用的，文档换掉之后
       // 旧文档的消息还可能到宿主（postMessage 异步投递）。
       // 拿旧文档的高度去改新文档的尺寸，会把组件显示成错误的高度。
-      if (typeof data?.doc === 'string' && data.doc !== docId) return;
+      // 读 ref（不是 state）：监听器是被动注册的，可能比新文档的首条
+      // 消息晚跑——那时读 state 拿到的还是旧 docId，会把新文档的合法
+      // 消息当成旧消息丢掉。
+      if (typeof data?.doc === 'string' && data.doc !== docIdRef.current) return;
       if (data?.type === 'svt-genui-ready') {
         // 组件脚本就绪：补推一次当前主题（避免消息早于脚本就绪而丢失）
         pushTheme();

@@ -105,12 +105,30 @@ async function setHtml(page: import('@playwright/test').Page, html: string): Pro
 const SCRIPTED_HTML = `<div class="svt-card"><p class="svt-title">带脚本</p></div>
 <script>window.__svtRan = true;</script>`;
 
-/** 组件里的脚本有没有执行过（undefined = 没执行） */
-async function scriptRan(page: import('@playwright/test').Page): Promise<boolean | undefined> {
-  return page.frameLocator('[data-lab="block"] iframe')
-    .locator('body')
-    .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan)
-    .catch(() => undefined);
+/**
+ * 组件里的脚本有没有执行过。
+ *
+ * undefined = 没执行；**'no-frame'** = iframe 根本不在（离屏卸载了）——
+ * 两者必须分开：把「没检查到」当成「没执行」，测试就成了空转，
+ * 回归（静态档意外执行了脚本）也测不出来。
+ */
+async function scriptRan(page: import('@playwright/test').Page): Promise<boolean | 'no-frame'> {
+  const frame = page.frameLocator('[data-lab="block"] iframe');
+  try {
+    const ran = await frame
+      .locator('body')
+      .evaluate((el) => (el.ownerDocument.defaultView as unknown as { __svtRan?: boolean }).__svtRan);
+    return ran === true ? true : undefined;
+  } catch {
+    return 'no-frame';
+  }
+}
+
+/** 断言脚本没有执行（iframe 必须在场，否则这个断言没有意义） */
+async function expectScriptNotRan(page: import('@playwright/test').Page): Promise<void> {
+  const ran = await scriptRan(page);
+  expect(ran).not.toBe('no-frame');
+  expect(ran).toBeUndefined();
 }
 
 /** 切换可运行档 / 懒挂载 */
@@ -163,8 +181,10 @@ test.describe('交互组件生命周期', () => {
     await expect(block.getByRole('button', { name: /运行|Run/i }))
       .toBeVisible({ timeout: 10_000 });
     await expect(block.getByText(/运行中|Running/i)).toHaveCount(0);
-    // 静态档：脚本被剥掉，没有跑
-    expect(await scriptRan(page)).toBeUndefined();
+    // 静态档：脚本被剥掉，没有跑。
+    // 先确认 iframe 在场——不在场的话这个断言等于没检查。
+    await expect(block.locator('iframe')).toHaveCount(1, { timeout: 10_000 });
+    await expectScriptNotRan(page);
   });
 
   test('离屏期间改了内容再回来：脚本未经新的确认不执行', async ({ page }) => {
@@ -192,8 +212,10 @@ test.describe('交互组件生命周期', () => {
     await expect(block.getByRole('button', { name: /运行|Run/i }))
       .toBeVisible({ timeout: 10_000 });
     await expect(block.getByText(/运行中|Running/i)).toHaveCount(0);
-    // 新内容未经确认，脚本没跑
-    expect(await scriptRan(page)).toBeUndefined();
+    // 新内容未经确认，脚本没跑。
+    // 先确认 iframe 在场——不在场的话这个断言等于没检查。
+    await expect(block.locator('iframe')).toHaveCount(1, { timeout: 10_000 });
+    await expectScriptNotRan(page);
   });
 
   test('切到静态档再切回可运行档：旧授权不复活', async ({ page }) => {
@@ -244,7 +266,7 @@ test.describe('交互组件生命周期', () => {
 
     // 未运行：脚本被剥掉，iframe 里的窗口没有 __svtRan
     await expect(block.locator('iframe')).toBeVisible({ timeout: 10_000 });
-    expect(await scriptRan(page)).toBeUndefined();
+    await expectScriptNotRan(page);
 
     // 点「运行」：授权生效，脚本被注入并执行
     await block.getByRole('button', { name: /运行|Run/i }).click();

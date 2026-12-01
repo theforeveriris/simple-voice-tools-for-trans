@@ -130,17 +130,17 @@ export function isSameRecording(a: AnalysisRecord, b: AnalysisRecord): boolean {
   return true;
 }
 
-/** 比较用的「桶」：把记录映射到一组离散键，桶内才可能是重复 */
-function bucketKey(record: AnalysisRecord): string {
-  const dur = Math.round((record.stats.durationSec || record.durationSec || 0) * 10);
-  const f0 = Math.round((record.stats.medianF0 || 0) / 5);
-  return `${dur}:${f0}`;
-}
-
 /**
- * 记录的测试模式；旧记录没有该字段，按统计口径算作 reading
- * （与 buildStatsReport 的模式过滤保持一致）。
+ * 分桶的宽度（Hz）。
+ *
+ * 桶必须**不能把可接受的配对分开**：判定允许 6 Hz 的中位音高差，
+ * 所以桶宽取 20 Hz（远大于容差），再把相邻桶一起比较——
+ * 任何满足判据的两条记录，中位音高相差不超过 6 Hz，
+ * 必然落在同一个桶或相邻的桶里。
  */
+const BUCKET_HZ = 20;
+
+/** 记录的测试模式；旧记录没有该字段，按统计口径算作 reading */
 function modeOf(record: AnalysisRecord): string {
   return record.mode ?? 'reading';
 }
@@ -159,8 +159,9 @@ function modeOf(record: AnalysisRecord): string {
  * 而漏掉差异意味着「不是同一份」被误判成「是同一份」——
  * 那会把一条真实的记录从趋势里删掉。
  *
- * 摘要用「逐点取整后连起来」的形式，长度与曲线长度成正比；
- * 比较时按位置逐点比（见 seriesMatches）。
+ * 摘要用「逐点取一位小数后连起来」的形式：序列本身已经量化到 0.1 Hz
+ * （见 toRecordSeries），再取整到整数会把 0.4 Hz 的差异抹掉——
+ * 那正是「同一条曲线的小数位不同」的情况。比较时按位置逐点比。
  */
 function seriesFingerprint(record: AnalysisRecord): string | null {
   const f0 = record.series?.f0;
@@ -171,8 +172,8 @@ function seriesFingerprint(record: AnalysisRecord): string | null {
     const pitch = f0[i];
     const level = Array.isArray(db) ? db[i] : null;
     parts.push(
-      `${typeof pitch === 'number' ? Math.round(pitch) : 'x'}`
-      + `:${typeof level === 'number' ? Math.round(level) : 'x'}`,
+      `${typeof pitch === 'number' ? pitch.toFixed(1) : 'x'}`
+      + `:${typeof level === 'number' ? level.toFixed(1) : 'x'}`,
     );
   }
   return parts.join(',');
@@ -194,41 +195,65 @@ function seriesMatches(a: string, b: string): boolean {
  * 同一份录音可能存了三遍——它们会落进同一个分组（按「与组内第一条相同」
  * 判定），不会分裂成多个组。
  *
- * 先按桶分组再逐桶比较：不同桶的记录不可能是同一份，省掉 O(n²) 的全量比较。
+ * 先按中位音高分桶，再逐桶比较：桶宽（BUCKET_HZ = 20 Hz）比判据允许的
+ * 音高差（6 Hz）宽得多，所以满足判据的两条记录必然落在同一个桶或
+ * **相邻**的桶里——比较时把相邻桶一起带上，不能只看本桶。
  */
 export function findDuplicateGroups(records: AnalysisRecord[]): DuplicateGroup[] {
   const sorted = [...records].sort((a, b) => a.createdAt - b.createdAt);
-  const buckets = new Map<string, AnalysisRecord[]>();
+  const buckets = new Map<number, AnalysisRecord[]>();
   for (const record of sorted) {
-    const key = bucketKey(record);
+    const key = Math.floor((record.stats.medianF0 || 0) / BUCKET_HZ);
     const list = buckets.get(key) ?? [];
     list.push(record);
     buckets.set(key, list);
   }
 
   const groups: DuplicateGroup[] = [];
-  for (const list of buckets.values()) {
-    if (list.length < 2) continue;
-    const used = new Set<string>();
-    for (let i = 0; i < list.length; i += 1) {
-      const first = list[i];
-      if (used.has(first.id)) continue;
-      const ids = [first.id];
-      for (let j = i + 1; j < list.length; j += 1) {
-        const other = list[j];
-        if (used.has(other.id)) continue;
-        if (isSameRecording(first, other)) {
-          ids.push(other.id);
-          used.add(other.id);
-        }
-      }
-      if (ids.length > 1) {
-        used.add(first.id);
-        groups.push({ ids, keepId: first.id });
-      }
+  const used = new Set<string>();
+  for (const [key, list] of buckets) {
+    if (list.length < 2) {
+      // 本桶只有一条：仍可能与相邻桶的记录配对，所以也要带上邻居
+      const neighbours = [...(buckets.get(key - 1) ?? []), ...(buckets.get(key + 1) ?? [])];
+      if (neighbours.length === 0) continue;
+      const candidates = [...list, ...neighbours];
+      collectGroups(candidates, used, groups);
+      continue;
     }
+    const candidates = [
+      ...list,
+      ...(buckets.get(key - 1) ?? []),
+      ...(buckets.get(key + 1) ?? []),
+    ];
+    collectGroups(candidates, used, groups);
   }
   return groups;
+}
+
+/** 在一组候选记录里找出重复分组；已归组的记录不再重复处理 */
+function collectGroups(
+  candidates: AnalysisRecord[],
+  used: Set<string>,
+  groups: DuplicateGroup[],
+): void {
+  const sorted = [...candidates].sort((a, b) => a.createdAt - b.createdAt);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const first = sorted[i];
+    if (used.has(first.id)) continue;
+    const ids = [first.id];
+    for (let j = i + 1; j < sorted.length; j += 1) {
+      const other = sorted[j];
+      if (used.has(other.id)) continue;
+      if (isSameRecording(first, other)) {
+        ids.push(other.id);
+        used.add(other.id);
+      }
+    }
+    if (ids.length > 1) {
+      used.add(first.id);
+      groups.push({ ids, keepId: first.id });
+    }
+  }
 }
 
 /** 重复记录的 id 集合（保留的那条不在其中） */
@@ -268,6 +293,23 @@ export function resolveKeptRecordId(records: AnalysisRecord[], id: string): stri
     if (group.ids.includes(id)) return group.keepId;
   }
   return id;
+}
+
+/**
+ * 副本 → 保留的那条（id 对照表）。
+ *
+ * 用来「把副本换掉」而不是「把副本删掉」：
+ * 删掉的话，日期段里选中的正好是那条副本时，样本就空了——
+ * 「最近一次」的查询会变成「没有符合条件的记录」。
+ */
+export function keeperMap(records: AnalysisRecord[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const group of findDuplicateGroups(records)) {
+    for (const id of group.ids) {
+      if (id !== group.keepId) out.set(id, group.keepId);
+    }
+  }
+  return out;
 }
 
 /** 统计「落在筛选范围内」的重复记录数 */

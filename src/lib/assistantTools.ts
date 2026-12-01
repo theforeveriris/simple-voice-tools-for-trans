@@ -25,7 +25,12 @@ import {
   type MdcMetric,
 } from './measurement';
 import { buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector } from './assistantCommandRuntime';
-import { countDuplicatesInScope, duplicateRecordIds, resolveKeptRecordId } from './assistantDuplicates';
+import {
+  countDuplicatesInScope,
+  duplicateRecordIds,
+  keeperMap,
+  resolveKeptRecordId,
+} from './assistantDuplicates';
 
 export type AssistantToolContext = {
   records: AnalysisRecord[];
@@ -356,26 +361,47 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
   const duplicateIds = includeDuplicates
     ? new Set<string>()
     : duplicateRecordIds(ctx.records);
+  // 副本 → 保留的那条（把副本换掉，而不是直接删掉）
+  const keeperOf = keeperMap(ctx.records);
   const matched = ctx.records
-    .filter((r) => !duplicateIds.has(r.id))
+    // 副本换成保留的那条（而不是直接删掉）：删掉的话，
+    // 日期段里选中的正好是那条副本时就会一条都不剩。
+    .map((r) => {
+      if (!duplicateIds.has(r.id)) return r;
+      const keeper = keeperOf.get(r.id);
+      if (!keeper) return r;
+      return ctx.records.find((x) => x.id === keeper) ?? r;
+    })
     .filter((r) => (from == null || r.createdAt >= from) && (to == null || r.createdAt <= to))
     .filter((r) => !mode || r.mode === mode)
     .sort((a, b) => b.createdAt - a.createdAt);
-  if (matched.length === 0) {
+  // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）
+  const seenIds = new Set<string>();
+  const unique = matched.filter((r) => {
+    if (seenIds.has(r.id)) return false;
+    seenIds.add(r.id);
+    return true;
+  });
+  if (unique.length === 0) {
     return { text: '没有符合条件的记录。', summary: '查询记录：0 条', recordIds: [] };
   }
-  const shown = matched.slice(0, limit);
+  const shown = unique.slice(0, limit);
   const lines = [
-    `共 ${matched.length} 条，按时间从新到旧，显示前 ${shown.length} 条：`,
+    `共 ${unique.length} 条，按时间从新到旧，显示前 ${shown.length} 条：`,
     ...shown.map(summaryLine),
   ];
-  if (matched.length > shown.length) lines.push(`（还有 ${matched.length - shown.length} 条未显示，可缩小时间范围）`);
+  if (unique.length > shown.length) lines.push(`（还有 ${unique.length - shown.length} 条未显示，可缩小时间范围）`);
   if (duplicateIds.size > 0) {
-    lines.push(`（另有 ${duplicateIds.size} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
+    // 只数落在本次筛选范围内的：历史里的重复可能都在别的时段或模式里，
+    // 报成「另有 N 条」会让人以为这 N 条本来就在这次结果里。
+    const inScope = countDuplicatesInScope(ctx.records, duplicateIds, { mode, from, to });
+    if (inScope > 0) {
+      lines.push(`（另有 ${inScope} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
+    }
   }
   return {
     text: lines.join('\n'),
-    summary: `查询记录：${matched.length} 条`,
+    summary: `查询记录：${unique.length} 条`,
     recordIds: shown.map((r) => r.id),
     // 宿主原生渲染：模型不必再手写一遍这张表
     view: {
@@ -525,11 +551,29 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   // 基线若本身是重复记录里的副本，要换算成保留的那条（否则基线值取不到）
   const baselineId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
   const baselineRecordId = baselineId ? resolveKeptRecordId(ctx.records, baselineId) : null;
-  // 基线不参与「重复排除」：它是用户明确钉的那一条，
-  // 排除后 baselineDelta 会算不出来（基线记录本身不在样本里）。
+  // 副本 → 保留的那条。
+  //
+  // 不能只把副本从样本里删掉：如果范围（日期段）里选中的正好是那条副本，
+  // 删掉之后样本就空了——「最近一次」的查询会变成「没有记录」。
+  // 所以把副本换成保留的那条（保留的那条也在范围内时才换）。
+  const keeperOf = keeperMap(ctx.records);
   const records = duplicateIds.size > 0
-    ? ctx.records.filter((r) => !duplicateIds.has(r.id) || r.id === baselineRecordId)
+    ? ctx.records.map((r) => {
+      if (r.id === baselineRecordId) return r;
+      if (!duplicateIds.has(r.id)) return r;
+      const keeper = keeperOf.get(r.id);
+      if (!keeper) return r;
+      const kept = ctx.records.find((x) => x.id === keeper);
+      return kept ?? r;
+    })
     : ctx.records;
+  // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）——去重
+  const seenIds = new Set<string>();
+  const uniqueRecords = records.filter((r) => {
+    if (seenIds.has(r.id)) return false;
+    seenIds.add(r.id);
+    return true;
+  });
 
   const options = {
     lastN,
@@ -539,7 +583,7 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
     compare,
     baselineRecordId,
   };
-  const result = computeTrend(records, metric, options);
+  const result = computeTrend(uniqueRecords, metric, options);
   let text = formatTrendText(result, options);
   if (compare === 'baseline' && !baselineRecordId) {
     text += '\n未设置基线记录，无法比较基线；可先在分析页把某条记录设为基线。';

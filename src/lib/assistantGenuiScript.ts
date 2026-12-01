@@ -284,23 +284,33 @@ function escapeAttr(value: string): string {
  * 把明显的无限循环改成有界循环（上限 1000 次）。
  *
  * 只处理最常见、危害最大的写法：
- * - `while (true) { … }` / `while(true){…}` / `while (!0) {…}`
- * - `for (;;) { … }`
+ * - `while (true) { … }` / `while(true){…}` / `while (!0) {…}` / `while (1) {…}`
+ * - `for (;;) { … }` / `for (;;) x++;`
  *
  * 改写为带计数上限的循环：行为上从「卡死」变成「跑 1000 次后退出」，
  * 不影响正常组件的交互，也不会让父页面失去响应。
+ *
+ * 关于 while 的大括号要求：不能去掉——`do { … } while (true);` 这种写法
+ * 去掉大括号要求后会被改写成语法错误（`do { … } for (...)`）。
+ * 无大括号的 while / do…while 需要另一种限幅手段，这里不碰。
  */
 export function neutralizeInfiniteLoops(js: string): string {
   if (!js) return js;
   // while (true) { … } → 用计数上限的循环
   let out = js.replace(
-    /while\s*\(\s*(?:true|!0|!1|1\s*===\s*1)\s*\)\s*\{/gi,
+    /while\s*\(\s*(?:true|!0|!1|1\s*===\s*1|1)\s*\)\s*\{/gi,
     'for (let __svtLoop = 0; __svtLoop < 1000; __svtLoop++) {',
   );
-  // for (;;) { … } → 带计数上限
+  // for (;;) { … } → 带计数上限（大括号体）
   out = out.replace(
     /for\s*\(\s*;\s*;\s*\)\s*\{/g,
     'for (let __svtLoop = 0; __svtLoop < 1000; __svtLoop++) {',
+  );
+  // for (;;) <单条语句> → 带计数上限。
+  // 语句体到分号为止（不含嵌套的 for/if 等复杂结构——那些本来就带大括号）。
+  out = out.replace(
+    /for\s*\(\s*;\s*;\s*\)\s*([^{};]+;)/g,
+    'for (let __svtLoop = 0; __svtLoop < 1000; __svtLoop++) { $1 }',
   );
   return out;
 }

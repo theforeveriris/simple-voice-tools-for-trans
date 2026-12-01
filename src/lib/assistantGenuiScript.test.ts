@@ -146,6 +146,27 @@ describe('neutralizeInfiniteLoops', () => {
     expect(out).toContain('__svtLoop < 1000');
   });
 
+  it('while(1) 也能处理', () => {
+    const out = neutralizeInfiniteLoops('while (1) { doIt(); }');
+    expect(out).not.toContain('while (1)');
+    expect(out).toContain('__svtLoop < 1000');
+  });
+
+  it('for(;;) 不带大括号也能处理', () => {
+    const out = neutralizeInfiniteLoops('for (;;) x++;');
+    expect(out).not.toContain('for (;;)');
+    expect(out).toContain('__svtLoop < 1000');
+    expect(out).toContain('{ x++; }');
+  });
+
+  it('do…while 不被改坏（while 的大括号要求不能去掉）', () => {
+    const js = 'do { x(); } while (true);';
+    const out = neutralizeInfiniteLoops(js);
+    // 改写后仍然是合法语法：do 的循环体还在
+    expect(out).toContain('do {');
+    expect(out).not.toContain('do { x(); } for');
+  });
+
   it('不影响正常循环', () => {
     const js = 'for (let i = 0; i < 10; i++) { x(i); }';
     expect(neutralizeInfiniteLoops(js)).toBe(js);
@@ -153,6 +174,11 @@ describe('neutralizeInfiniteLoops', () => {
 
   it('不影响普通 while 条件', () => {
     const js = 'while (i < 10) { x(); i++; }';
+    expect(neutralizeInfiniteLoops(js)).toBe(js);
+  });
+
+  it('不影响有初始化语句的 for', () => {
+    const js = 'for (let i = 0; i < 10; i++) x(i);';
     expect(neutralizeInfiniteLoops(js)).toBe(js);
   });
 
