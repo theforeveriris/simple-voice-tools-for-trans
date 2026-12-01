@@ -205,6 +205,9 @@ export function GenUiBlock({ html }: { html: string }) {
         ref={iframeRef}
         title={t('assistant.genuiTitle')}
         sandbox="allow-scripts"
+        // 权限策略：显式禁用摄像头 / 麦克风 / 定位 / 屏幕捕获 / 剪贴板写入。
+        // sandbox 只管同源与导航，管不到设备 API；这条是第二层边界。
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-write 'none'"
         referrerPolicy="no-referrer"
         srcDoc={doc}
         className="w-full border-0 bg-transparent"
