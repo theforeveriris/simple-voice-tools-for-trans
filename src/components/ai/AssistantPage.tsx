@@ -84,6 +84,7 @@ import { protectGenuiBlocks, restoreGenuiBlocks } from '@/lib/assistantGenuiProt
 import type { GenUiActionIntent } from '@/lib/assistantGenuiBridge';
 import { GenUiBlock } from '@/lib/assistantGenui';
 import { WidgetBlock } from './WidgetBlock';
+import { ToolResultView } from './ToolResultView';
 import { ContextPanel } from '@/components/ai/ContextPanel';
 import { MemorySavedCard } from '@/components/ai/MemorySavedCard';
 import { ActionCard } from '@/components/ai/ActionCard';
@@ -194,6 +195,9 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张，同一记录最多 2 种图；不要每段都配图，也不要用文字重复图里已能看出的所有数字。',
   '- 说明文字要写「看什么」（如「句中段稳定在 150–170 Hz」），不要只写「图表」「F0 图」。',
   '- 不要用 genui 重画已有原生图表；不要把 record:// / trend:// / compare:// 放进 genui 或代码块。',
+  '【记录清单与统计表】',
+  '- query_records 的记录清单与 get_stats 的统计指标由站点直接渲染成表格 / 指标卡，你不需要再抄一遍这些数字；在正文里只做解读与结论，指出该看哪几行。',
+  '- 需要展示自己算出来的对比表时，用 ```widget（type=table）；不要用 genui 手写 HTML 表格。',
   '【结构化组件 widget】',
   '- 需要交互控件（指标网格 / 滑块 / 开关 / 分段选择 / 表格 / 提示条）时，优先用 ```widget 围栏放一个 JSON 对象，由站点渲染：主题、可访问性、响应式都由站点保证，也更省 token。',
   '- 支持的 type：metrics（metrics: [{label,value,unit?,emphasis?}]）、slider（slider: {min,max,step?,value?,label?,unit?}）、switch（switch: {checked?,label?}）、segmented（segmented: {options:[{id,label}],value?,label?}）、table（table: {columns:[],rows:[[]]}）、note（note: {text,tone?:neutral|info|success|warning|error}）。可另加 title / description。',
@@ -680,6 +684,14 @@ const Bubble = memo(function Bubble({
           messageIndex={idx}
           action={m.context.pendingAction}
         />
+      )}
+      {/* 工具结果的结构化视图：宿主原生渲染表格 / 指标卡 */}
+      {!mine && !streaming && (m.context?.toolViews?.length ?? 0) > 0 && (
+        <>
+          {m.context!.toolViews!.map((view, viewIndex) => (
+            <ToolResultView key={`view-${viewIndex}`} view={view} />
+          ))}
+        </>
       )}
       {!mine && m.interrupted && (
         <p className="mt-1 text-[10px] text-ink-2/70">{t('assistant.interrupted')}</p>
@@ -1219,6 +1231,7 @@ export function AssistantPage() {
       traces: { name: string; summary: string; ok: boolean; ms: number }[];
       recordIds: string[];
       docs: { title: string; chars: number }[];
+      toolViews?: import('@/lib/assistantTools').AssistantToolView[];
       webSources?: import('@/lib/webSearch').WebSearchSource[];
       chatRefs?: ChatRef[];
       pendingAction?: AssistantAction;
@@ -1262,6 +1275,7 @@ export function AssistantPage() {
         totalRecords: 0,
         docs: toolRun.docs,
         ...(toolRun.traces.length > 0 ? { toolCalls: toolRun.traces } : {}),
+        ...(toolRun.toolViews && toolRun.toolViews.length > 0 ? { toolViews: toolRun.toolViews } : {}),
         ...(toolRun.pendingChoice ? { pendingChoice: toolRun.pendingChoice } : {}),
         ...(toolRun.pendingChoiceSet ? { pendingChoiceSet: toolRun.pendingChoiceSet } : {}),
       };
@@ -1410,6 +1424,7 @@ export function AssistantPage() {
       ...(memoryHit.items.length > 0 ? { memoryIds: memoryHit.items.map((m) => m.id) } : {}),
       memoryQuery: memoryHit.query,
       ...(toolRun.traces.length > 0 ? { toolCalls: toolRun.traces } : {}),
+      ...(toolRun.toolViews && toolRun.toolViews.length > 0 ? { toolViews: toolRun.toolViews } : {}),
       ...(toolRun.chatRefs && toolRun.chatRefs.length > 0 ? { chatRefs: toolRun.chatRefs } : {}),
       ...(toolRun.pendingAction ? { pendingAction: toolRun.pendingAction } : {}),
     };

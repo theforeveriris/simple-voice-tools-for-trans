@@ -38,6 +38,8 @@ export interface AssistantToolRun {
   traces: AssistantToolTrace[];
   recordIds: string[];
   docs: { title: string; chars: number }[];
+  /** 本轮工具结果的结构化视图（宿主原生渲染） */
+  toolViews?: import('./assistantTools').AssistantToolView[];
   /** 本轮联网搜索的来源 */
   webSources?: import('./webSearch').WebSearchSource[];
   /** 跨对话检索命中的来源 */
@@ -195,6 +197,8 @@ export async function runAssistantTools(opts: {
   const seenChatRefs = new Set<string>();
   const webSources: import('./webSearch').WebSearchSource[] = [];
   const seenWebUrls = new Set<string>();
+  // 结构化工具结果（宿主原生渲染）
+  const toolViews: import('./assistantTools').AssistantToolView[] = [];
   const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
   const repairAttempts = new Map<string, number>();
   let pendingAction: AssistantToolRun['pendingAction'];
@@ -268,6 +272,8 @@ export async function runAssistantTools(opts: {
       if (outcome.pendingAction && !pendingAction) pendingAction = outcome.pendingAction;
       if (outcome.pendingChoice && !pendingChoice) pendingChoice = outcome.pendingChoice;
       if (outcome.pendingChoiceSet && !pendingChoiceSet) pendingChoiceSet = outcome.pendingChoiceSet;
+      // 结构化结果：宿主据此原生渲染表格 / 指标卡
+      if (outcome.view && toolViews.length < 2) toolViews.push(outcome.view);
       for (const id of outcome.recordIds ?? []) recordIdSet.add(id);
       for (const doc of outcome.docs ?? []) {
         if (seenDocs.has(doc.title)) continue;
@@ -363,6 +369,7 @@ export async function runAssistantTools(opts: {
     traces,
     recordIds,
     docs,
+    ...(toolViews.length > 0 ? { toolViews } : {}),
     ...(webSources.length > 0 ? { webSources } : {}),
     ...(chatRefs.length > 0 ? { chatRefs } : {}),
     ...(pendingAction ? { pendingAction } : {}),

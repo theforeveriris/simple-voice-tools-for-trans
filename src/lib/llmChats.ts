@@ -51,6 +51,8 @@ export interface ChatContextMeta {
   memoryQuery?: string;
   /** 本轮助手实际执行的数据 / 计划 / 操作工具 */
   toolCalls?: { name: string; summary: string; ok: boolean; ms: number }[];
+  /** 本轮工具结果的结构化视图（宿主原生渲染表格 / 指标卡） */
+  toolViews?: import('./assistantTools').AssistantToolView[];
   /** 自动 / 手动保存的长期记忆（渲染「已记住」chip，可撤销） */
   memoryWrites?: MemoryWrite[];
   /** 等待用户确认的写操作 */

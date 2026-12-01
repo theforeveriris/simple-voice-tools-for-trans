@@ -15,6 +15,8 @@ export interface AssistantCommandReport {
   summary: string;
   /** 结果涉及的记录 id */
   recordIds: string[];
+  /** 宿主原生渲染用的结构化指标（统计类报告才有） */
+  metrics?: { label: string; value: string; unit?: string; emphasis?: boolean }[];
 }
 
 export interface ContextReportInput {
@@ -238,6 +240,18 @@ export function buildStatsReport(
     text: lines.join('\n'),
     summary: `统计：${count} 条 · 平均 ${one(avgF0)} Hz`,
     recordIds: sorted.slice(-20).map((r) => r.id),
+    // 宿主原生渲染：模型不必再手写一遍这些聚合数字
+    metrics: [
+      { label: '记录数', value: String(count) },
+      { label: '平均 F0', value: one(avgF0), unit: 'Hz' },
+      { label: '中位 F0', value: one(medianF0), unit: 'Hz', emphasis: true },
+      { label: 'P10', value: one(p10), unit: 'Hz' },
+      { label: 'P90', value: one(p90), unit: 'Hz' },
+      ...(inTarget.length
+        ? [{ label: '靶标命中', value: one(mean(inTarget)), unit: '%', emphasis: true }]
+        : []),
+      { label: '总时长', value: one(totalSec), unit: 's' },
+    ],
   };
 }
 

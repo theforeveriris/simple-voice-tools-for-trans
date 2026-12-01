@@ -54,6 +54,11 @@ export type AssistantToolOutcome = {
   summary: string;
   /** 结果里出现过的记录 id（供图表与上下文面板） */
   recordIds?: string[];
+  /**
+   * 结构化结果：宿主据此原生渲染表格 / 指标卡，
+   * 模型不必（也不该）自己手写一遍这些数字。
+   */
+  view?: AssistantToolView;
   /** 命中的内置文档 */
   docs?: { title: string; chars: number }[];
   /** 联网搜索来源（展示引用链接） */
@@ -67,6 +72,13 @@ export type AssistantToolOutcome = {
   /** 需要用户一次提交的多问题卡 */
   pendingChoiceSet?: import('./assistantChoice').PendingChoiceSet;
 };
+
+/** 工具结果的结构化视图：宿主原生渲染用 */
+export type AssistantToolView =
+  /** 记录列表：表格 */
+  | { kind: 'records'; columns: string[]; rows: string[][]; recordIds: string[] }
+  /** 聚合统计：指标网格 */
+  | { kind: 'metrics'; title: string; metrics: { label: string; value: string; unit?: string; emphasis?: boolean }[] };
 
 const MAX_QUERY = 20;
 
@@ -340,6 +352,19 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     text: lines.join('\n'),
     summary: `查询记录：${matched.length} 条`,
     recordIds: shown.map((r) => r.id),
+    // 宿主原生渲染：模型不必再手写一遍这张表
+    view: {
+      kind: 'records',
+      columns: ['日期', '模式', '时长', 'F0 中位', '靶标命中'],
+      rows: shown.map((r) => [
+        dateLabel(r.createdAt),
+        modeLabel(r.mode),
+        `${fmt(r.stats.durationSec, 1)}s`,
+        `${fmt(r.stats.medianF0)} Hz`,
+        r.stats.inTargetPct != null ? `${fmt(r.stats.inTargetPct)}%` : '—',
+      ]),
+      recordIds: shown.map((r) => r.id),
+    },
   };
 }
 
@@ -564,7 +589,14 @@ export async function runAssistantDataTool(
         ctx.settings.baselineRecordId,
         normalizeModeArg(args.mode),
       );
-      return { text: report.text, summary: report.summary, recordIds: report.recordIds };
+      return {
+        text: report.text,
+        summary: report.summary,
+        recordIds: report.recordIds,
+        ...(report.metrics
+          ? { view: { kind: 'metrics' as const, title: '统计', metrics: report.metrics } }
+          : {}),
+      };
     }
     case 'get_context': {
       const report = buildContextReport({
