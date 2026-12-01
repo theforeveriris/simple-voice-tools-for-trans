@@ -118,17 +118,31 @@ export const GALLERY_GENUI: { name: string; html: string; live?: boolean }[] = [
     html: `<div class="svt-card"><p class="svt-title">卡死脚本</p></div><script>while(true){}</script>`,
   },
   {
-    // 静默组件：脚本跑完但不上报高度（高度脚本被移除）——
-    // 用来验证看门狗能在超时后卸载并给出可重试提示
+    // 静默组件：脚本跑完但不上报高度（只留就绪信号）——
+    // 用来验证看门狗在「就绪但不报高度」时会卸载组件
     name: 'genui-silent',
     live: true,
-    html: `<div class="svt-card"><p class="svt-title">静默组件</p></div>`,
+    html: `<div class="svt-card"><p class="svt-title">静默组件</p></div>
+<script>
+  // 拦截高度上报（保留就绪信号）：验证看门狗的 ready 阶段
+  const __svtOrig = parent.postMessage.bind(parent);
+  parent.postMessage = function (msg, target) {
+    if (msg && msg.type === 'svt-genui-height') return;
+    return __svtOrig(msg, target);
+  };
+</script>`,
   },
   {
-    // 无脚本组件：连就绪信号都发不出——
-    // 用来验证「一直不报告就绪」也会被判失败
+    // 无声组件：连就绪信号都不发——
+    // 用来验证看门狗在「一直不报告就绪」时也会判失败
     name: 'genui-mute',
-    html: `<div class="svt-card"><p class="svt-title">无脚本组件</p></div>`,
+    live: true,
+    html: `<div class="svt-card"><p class="svt-title">无声组件</p></div>
+<script>
+  // 拦截全部上报（连就绪信号也不发）：验证看门狗的 loading 阶段
+  const __svtOrig = parent.postMessage.bind(parent);
+  parent.postMessage = function () {};
+</script>`,
   },
   {
     // 外链：点击后应由宿主拦截并弹确认框

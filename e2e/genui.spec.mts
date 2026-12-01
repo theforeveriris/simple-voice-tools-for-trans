@@ -117,44 +117,24 @@ test.describe('组件样例库：结构与安全边界', () => {
   });
 
   test('组件不回报高度时看门狗会卸载它并给出重试', async ({ page }) => {
-    // 让 iframe 里的「高度上报」失效（只挡这一类消息，宿主自己的主题推送仍可用）
-    await page.addInitScript(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(
-        HTMLIFrameElement.prototype,
-        'contentWindow',
-      );
-      if (!descriptor?.get) return;
-      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
-        configurable: true,
-        get() {
-          const win = descriptor.get.call(this);
-          if (!win) return win;
-          return new Proxy(win, {
-            get(target, prop) {
-              if (prop === 'postMessage') {
-                return (message: unknown) => {
-                  const type = (message as { type?: string } | null)?.type;
-                  if (type === 'svt-genui-height') return; // 吞掉高度上报
-                  target.postMessage(message, '*');
-                };
-              }
-              const value = target[prop];
-              return typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-        },
-      });
-    });
     await boot(page, { locale: 'zh-CN', theme: 'light' });
-    await expect(page.getByText('组件样例库')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole('button', { name: /重试|Retry/i }).first())
+    // 静默组件：自己拦截高度上报（只保留就绪信号）
+    const section = page.locator('[data-gallery="genui-silent"]');
+    await section.getByRole('button', { name: /运行|Run/i }).click();
+    await expect(section.getByRole('button', { name: /重试|Retry/i }))
       .toBeVisible({ timeout: 15_000 });
-    // 点「重试」后组件重新装载（高度上报仍被吞掉，于是再次失败——
-    // 关键是它确实重新尝试了，而不是卡在失败态）
-    const retry = page.getByRole('button', { name: /重试|Retry/i }).first();
-    await retry.click();
-    await expect(page.locator('[data-gallery="genui-static"] iframe')).toBeVisible();
-    await expect(page.getByRole('button', { name: /重试|Retry/i }).first())
+    // 点「重试」后组件确实重新装载（而不是卡在失败态）
+    await section.getByRole('button', { name: /重试|Retry/i }).click();
+    await expect(section.getByRole('button', { name: /重试|Retry/i }))
+      .toBeVisible({ timeout: 15_000 });
+  });
+
+  test('组件连就绪都不报告时看门狗也会判失败', async ({ page }) => {
+    await boot(page, { locale: 'zh-CN', theme: 'light' });
+    // 无声组件：拦截全部上报（含就绪信号）
+    const section = page.locator('[data-gallery="genui-mute"]');
+    await section.getByRole('button', { name: /运行|Run/i }).click();
+    await expect(section.getByRole('button', { name: /重试|Retry/i }))
       .toBeVisible({ timeout: 15_000 });
   });
   test('组件里的外链被宿主拦截，不在 iframe 内直接跳转', async ({ page }) => {
