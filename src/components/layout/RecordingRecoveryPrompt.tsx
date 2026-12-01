@@ -20,9 +20,9 @@ import {
   claimRecordingDraft,
   draftRecordExists,
   hasRecordingDraft,
-  linkRecordingDraftRecord,
   loadRecordingDraft,
   releaseRecordingDraftClaim,
+  saveClaimedDraft,
   type DraftClaim,
   type RecordingDraft,
 } from '@/lib/audio/recordingDraft';
@@ -164,21 +164,22 @@ export function RecordingRecoveryPrompt() {
       // 不会多出一条几乎一样的记录——这正是重复记录的一个来源。
       record.id = `rec_${meta.id}`;
 
-      const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
+      // 存记录 + 写回草稿，整体在「认领仍属于我」的前提下完成。
+      //
+      // 认领有 10 分钟有效期，而 analyzeAudioFile 要跑几秒——这期间认领
+      // 可能过期、被另一次恢复接管。那时我这次恢复就成了过期的持有者：
+      // 再存记录会覆盖别人存的，写回草稿会把 id 指向别人的记录。
+      // saveClaimedDraft 把「检查认领 → 存 → 写回」包在一个临界区里
+      // （有 Web Locks 时用跨标签页锁），认领被接管时直接放弃。
+      const saved = await saveClaimedDraft(meta.id, claim.id, record.id, async () => {
+        const ok = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
+        return ok;
+      });
       if (!saved) {
-        // 写库失败：记录**没有**存下来，释放认领让用户可以重试
-        await releaseClaim(meta.id, claim.id);
+        // 认领已经不属于我了（另一次恢复接管了这份草稿），
+        // 或者写库失败。两种情况都不该继续——记录可能已经被别人存过了。
         toast.error(t('recover.failed'));
         return;
-      }
-      // 记录已落库：从这里开始的失败**不能再释放认领**——
-      // 记录已经存下来了，释放认领等于允许另一次恢复再存一遍（重复记录）。
-      // 也不该让用户重试：重试用的是同一个 id，只会覆盖。
-      try {
-        // 把新记录 id 写回草稿，让下次启动的对账能找到它
-        await linkRecordingDraftRecord(record.id);
-      } catch (err) {
-        console.error('写回录音草稿记录 id 失败:', err);
       }
       setDraft(null);
       // 应用锁切换会卸载/重挂本组件；清掉扫描缓存，避免恢复后再次弹出

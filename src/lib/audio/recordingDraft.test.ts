@@ -32,7 +32,9 @@ import {
   hasRecordingDraft,
   loadRecordingDraft,
   markRecordingDraftRecordId,
+  ownsDraftClaim,
   releaseRecordingDraftClaim,
+  saveClaimedDraft,
   startRecordingDraft,
   appendRecordingDraftChunk,
 } from './recordingDraft';
@@ -84,6 +86,47 @@ describe('recordingDraft', () => {
     await releaseRecordingDraftClaim(meta.id, first!.id);
     const draft = await loadRecordingDraft();
     expect(draft?.meta.claim?.id).toBe(second!.id);
+  });
+
+  it('认领归属：只有持有者才算认领还在', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const claim = await claimRecordingDraft(meta.id);
+    expect(await ownsDraftClaim(meta.id, claim!.id)).toBe(true);
+    // 别的 id 不算
+    expect(await ownsDraftClaim(meta.id, 'c_other')).toBe(false);
+  });
+
+  it('认领被接管后，持有者不能再存记录', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    // 另一次恢复接管（认领过期后换了 id）
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    await claimRecordingDraft(meta.id);
+
+    // 第一次恢复这时才想存：认领已经不是它的了 → 放弃
+    let saved = false;
+    const ok = await saveClaimedDraft(meta.id, first!.id, 'rec_1', async () => {
+      saved = true;
+      return true;
+    });
+    expect(ok).toBe(false);
+    expect(saved).toBe(false);
+  });
+
+  it('认领还在时，存记录并写回草稿', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const claim = await claimRecordingDraft(meta.id);
+    const ok = await saveClaimedDraft(meta.id, claim!.id, 'rec_1', async () => true);
+    expect(ok).toBe(true);
+    // 草稿里写回了记录 id
+    const draft = await loadRecordingDraft();
+    expect(draft?.meta.recordId).toBe('rec_1');
   });
 
   it('写入元数据与音频块后可重组 Blob', async () => {

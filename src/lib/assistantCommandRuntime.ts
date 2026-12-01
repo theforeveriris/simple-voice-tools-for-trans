@@ -7,7 +7,8 @@
 import type { AnalysisRecord } from '@/types';
 import type { LlmToolSpec } from '@/lib/llm';
 import { resolveRecordSelectors } from './assistantCommands';
-import { duplicateRecordIds, keeperMap, resolveKeptRecordId } from './assistantDuplicates';
+import { resolveKeptRecordId } from './assistantDuplicates';
+import { pickRepresentatives } from './assistantDedup';
 
 export interface AssistantCommandReport {
   title: string;
@@ -197,18 +198,7 @@ export function buildStatsReport(
   // 先按选择器定出**范围**（用全量记录），再在范围里排除重复记录。
   // 反过来做（先排除再选）会让「排除了几条」对不上这次的范围：
   // 历史里的重复可能都在别的模式或日期段里。
-  //
-  // 也要处理「选择器选中的是一条副本」的情况：比如 latest 选中的正是
-  // 最新那条副本，排除后范围就空了（报告显示「没有符合条件的记录」，
-  // 而历史里明明有记录）。所以把副本换成保留的那条，而不是丢掉。
   const scoped = resolveRecordSelectors(selectors, records, baselineInPool ?? undefined);
-  // 重复记录（同一份录音的副本）默认不参与聚合——算两次会把均值算歪。
-  // 用户明确要求时可以带上（includeDuplicates）。
-  const duplicateIds = includeDuplicates
-    ? new Set<string>()
-    : duplicateRecordIds(records);
-  // 副本 → 保留的那条
-  const keptOf = keeperMap(records);
   // 明确点名了 id 的选择器要能找到那条记录——即使它恰好是条重复副本
   // （用户点名要看的记录不该被悄悄换掉或消失）。
   const explicitlyNamed = new Set<string>();
@@ -217,31 +207,21 @@ export function buildStatsReport(
     if (raw.startsWith('id:')) explicitlyNamed.add(raw.slice(3));
     else if (records.some((r) => r.id === raw)) explicitlyNamed.add(raw);
   }
-  // 把副本换成保留的那条（点名的除外——点名要看的记录不该被换掉）
-  const remapped = scoped.map((r) => {
-    if (explicitlyNamed.has(r.id)) return r;
-    const kept = keptOf.get(r.id);
-    if (!kept) return r;
-    return records.find((x) => x.id === kept) ?? r;
-  });
-  // 去重（换算后可能出现同一条出现两次）
-  const seen = new Set<string>();
-  const deduped = remapped.filter((r) => {
-    if (seen.has(r.id)) return false;
-    seen.add(r.id);
+  // 范围判定：选择器选中的 + 模式
+  const inScope = (r: AnalysisRecord): boolean => {
+    if (!scoped.some((s) => s.id === r.id)) return false;
+    if (mode && (r.mode ?? 'reading') !== mode) return false;
     return true;
-  });
-  const inMode = mode
-    ? deduped.filter((r) => (r.mode ?? 'reading') === mode)
-    : deduped;
-  const matched = inMode.filter((r) => includeDuplicates || !duplicateIds.has(r.id) || explicitlyNamed.has(r.id));
-  // 「排除了几条」按**换算前**的范围算：副本被换成了保留的那条，
-  // 换算后已经数不到它了。范围里原本有几条副本，就报几条。
-  const scopedBeforeRemap = mode
-    ? scoped.filter((r) => (r.mode ?? 'reading') === mode)
-    : scoped;
-  const excludedInScope = scopedBeforeRemap
-    .filter((r) => duplicateIds.has(r.id) && !explicitlyNamed.has(r.id)).length;
+  };
+  // 每个重复分组只留一条代表：保留的那条在范围内就用它，
+  // 不在就用范围内的那条（否则 latest 选中的副本会让范围整个空掉）。
+  // 点名的记录不算「被排除」——用户点名要看的，不该被换掉。
+  const dedup = includeDuplicates
+    ? { records: scoped.filter(inScope), excludedIds: [] as string[] }
+    : pickRepresentatives(records, inScope);
+  const matched = dedup.records;
+  // 「排除了几条」= 真正被去掉的那些（点名的除外）
+  const excludedInScope = dedup.excludedIds.filter((id) => !explicitlyNamed.has(id)).length;
   if (!matched.length) {
     return {
       title: '统计',

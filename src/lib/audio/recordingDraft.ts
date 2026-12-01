@@ -116,10 +116,12 @@ export async function hasRecordingDraft(): Promise<boolean> {
 }
 
 /** 把恢复后的新记录 id 写回草稿，后续对账才能找到它 */
-export async function linkRecordingDraftRecord(recordId: string): Promise<void> {
+export async function linkRecordingDraftRecord(recordId: string, draftId?: string): Promise<void> {
   await queue;
   const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
   if (!meta) return;
+  // 指定草稿 id 时只写给那一份：写回时草稿可能已经换成别的了
+  if (draftId && meta.id !== draftId) return;
   await idbPutKV(META_KEY, { ...meta, recordId });
 }
 
@@ -168,6 +170,56 @@ async function claimDraftInner(draftId: string): Promise<DraftClaim | null> {
   const next: DraftClaim = { at: Date.now(), id: `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}` };
   await idbPutKV(META_KEY, { ...meta, claim: next });
   return next;
+}
+
+/**
+ * 认领是否仍然属于我。
+ *
+ * 认领有 10 分钟的有效期。恢复流程里最慢的一步是 analyzeAudioFile
+ * （解码 + 分析，秒级），如果这期间认领过期、另一次恢复接管了草稿，
+ * 我这次恢复就变成了「过期的持有者」——再存记录就会覆盖掉别人存的，
+ * 或者把 id 写回草稿时指向别人的记录。
+ *
+ * 所以存记录之前必须确认认领还在我手上。
+ */
+export async function ownsDraftClaim(draftId: string, claimId: string): Promise<boolean> {
+  await queue;
+  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
+  if (!meta || meta.id !== draftId) return false;
+  return meta.claim?.id === claimId;
+}
+
+/**
+ * 在认领仍然有效的前提下保存记录并写回草稿。
+ *
+ * 整个「检查认领 → 存记录 → 写回草稿」包在一个临界区里：
+ * - 有 Web Locks 时用跨标签页锁：另一次恢复（哪怕认领过期后接管的）
+ *   不可能插进中间；
+ * - 没有时靠检查 + 写回的原子性：写回草稿前再确认一次认领。
+ *
+ * 返回 false 表示认领已经不属于我了——调用方不该再存记录。
+ */
+export async function saveClaimedDraft(
+  draftId: string,
+  claimId: string,
+  recordId: string,
+  save: () => Promise<boolean>,
+): Promise<boolean> {
+  const run = async (): Promise<boolean> => {
+    // 存之前确认认领还在我手上
+    if (!(await ownsDraftClaim(draftId, claimId))) return false;
+    const ok = await save();
+    if (!ok) return false;
+    // 存完之后、写回草稿之前再确认一次：
+    // 期间认领可能被接管，这时写回会把 id 指向别人的记录。
+    if (!(await ownsDraftClaim(draftId, claimId))) return false;
+    await linkRecordingDraftRecord(recordId, draftId);
+    return true;
+  };
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, run);
+  }
+  return run();
 }
 
 /**

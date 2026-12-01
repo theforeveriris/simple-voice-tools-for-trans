@@ -25,12 +25,8 @@ import {
   type MdcMetric,
 } from './measurement';
 import { buildContextReport, buildStatsReport, normalizeModeArg, normalizeRangeSelector } from './assistantCommandRuntime';
-import {
-  countDuplicatesInScope,
-  duplicateRecordIds,
-  keeperMap,
-  resolveKeptRecordId,
-} from './assistantDuplicates';
+import { resolveKeptRecordId } from './assistantDuplicates';
+import { pickRepresentatives } from './assistantDedup';
 
 export type AssistantToolContext = {
   records: AnalysisRecord[];
@@ -358,11 +354,6 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
   const limit = Math.min(MAX_QUERY, Math.max(1, limitRaw));
   // 重复记录默认不列出来（同一份录音的副本）。用户明确要求时可以带上。
   const includeDuplicates = args.includeDuplicates === true;
-  const duplicateIds = includeDuplicates
-    ? new Set<string>()
-    : duplicateRecordIds(ctx.records);
-  // 副本 → 保留的那条（把副本换掉，而不是直接删掉）
-  const keeperOf = keeperMap(ctx.records);
   // 范围判定：模式与日期段。
   //
   // 旧记录没有 mode 字段，按 reading 处理——与统计的模式过滤一致
@@ -374,27 +365,12 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     if (to != null && r.createdAt > to) return false;
     return true;
   };
-  const matched = ctx.records
-    // 副本换成保留的那条（而不是直接删掉）：删掉的话，
-    // 日期段里选中的正好是那条副本时就会一条都不剩。
-    .map((r) => {
-      if (!duplicateIds.has(r.id)) return r;
-      const keeper = keeperOf.get(r.id);
-      if (!keeper) return r;
-      const kept = ctx.records.find((x) => x.id === keeper);
-      // 保留的那条不在范围内 → 用副本自己
-      if (!kept || !inScope(kept)) return r;
-      return kept;
-    })
-    .filter((r) => inScope(r))
-    .sort((a, b) => b.createdAt - a.createdAt);
-  // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）
-  const seenIds = new Set<string>();
-  const unique = matched.filter((r) => {
-    if (seenIds.has(r.id)) return false;
-    seenIds.add(r.id);
-    return true;
-  });
+  // 每个重复分组只列一条：保留的那条在范围内就用它，
+  // 不在就用范围内的那条（否则这段录音会整个掉出这次查询）。
+  const dedup = includeDuplicates
+    ? { records: ctx.records.filter(inScope), excludedIds: [] as string[] }
+    : pickRepresentatives(ctx.records, inScope);
+  const unique = [...dedup.records].sort((a, b) => b.createdAt - a.createdAt);
   if (unique.length === 0) {
     return { text: '没有符合条件的记录。', summary: '查询记录：0 条', recordIds: [] };
   }
@@ -404,13 +380,9 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     ...shown.map(summaryLine),
   ];
   if (unique.length > shown.length) lines.push(`（还有 ${unique.length - shown.length} 条未显示，可缩小时间范围）`);
-  if (duplicateIds.size > 0) {
-    // 只数落在本次筛选范围内的：历史里的重复可能都在别的时段或模式里，
-    // 报成「另有 N 条」会让人以为这 N 条本来就在这次结果里。
-    const inScope = countDuplicatesInScope(ctx.records, duplicateIds, { mode, from, to });
-    if (inScope > 0) {
-      lines.push(`（另有 ${inScope} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
-    }
+  // 「排除了几条」= 真正被去掉的那些
+  if (dedup.excludedIds.length > 0) {
+    lines.push(`（另有 ${dedup.excludedIds.length} 条重复记录未列出：同一份录音的副本。用户明确要求时可以带上 includeDuplicates=true。）`);
   }
   return {
     text: lines.join('\n'),
@@ -558,23 +530,11 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   // 重复记录默认不参与趋势计算（同一份录音算两次会把均值与斜率算歪）。
   // 这是默认而不是禁止：用户明确要求时可以带上——这时要在结果里说清楚。
   const includeDuplicates = args.includeDuplicates === true;
-  const duplicateIds = includeDuplicates
-    ? new Set<string>()
-    : duplicateRecordIds(ctx.records);
   // 基线若本身是重复记录里的副本，要换算成保留的那条（否则基线值取不到）
   const baselineId = compare === 'baseline' ? ctx.settings.baselineRecordId ?? null : null;
   const baselineRecordId = baselineId ? resolveKeptRecordId(ctx.records, baselineId) : null;
-  // 副本 → 保留的那条。
-  //
-  // 不能只把副本从样本里删掉：如果范围（日期段）里选中的正好是那条副本，
-  // 删掉之后样本就空了——「最近一次」的查询会变成「没有记录」。
-  // 所以把副本换成保留的那条。
-  //
-  // 但换算要看**保留的那条在不在范围内**：保留的那条在范围外（比如它是
-  // 三个月前录的，而副本是上周误恢复出来的），换过去这条记录就掉出
-  // 范围了——趋势里还是少了这一段。这种情况下保留副本本身更合理：
-  // 它落在范围内，数据也是对的。
-  const keeperOf = keeperMap(ctx.records);
+  // 范围判定：模式与日期段。旧记录没有 mode 字段，按 reading 处理
+  // （与统计的模式过滤一致）。
   const inRange = (r: AnalysisRecord): boolean => {
     if (mode && (r.mode ?? 'reading') !== mode) return false;
     const fromTs = from ? Date.parse(`${from}T00:00:00`) : null;
@@ -583,26 +543,13 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
     if (Number.isFinite(toTs) && r.createdAt > toTs!) return false;
     return true;
   };
-  const records = duplicateIds.size > 0
-    ? ctx.records.map((r) => {
-      if (r.id === baselineRecordId) return r;
-      if (!duplicateIds.has(r.id)) return r;
-      const keeper = keeperOf.get(r.id);
-      if (!keeper) return r;
-      const kept = ctx.records.find((x) => x.id === keeper);
-      if (!kept) return r;
-      // 保留的那条不在范围内 → 用副本自己（它才是范围内的那一条）
-      if (!inRange(kept)) return r;
-      return kept;
-    })
-    : ctx.records;
-  // 换算后可能出现同一条出现两次（副本与保留的那条都在范围内）——去重
-  const seenIds = new Set<string>();
-  const uniqueRecords = records.filter((r) => {
-    if (seenIds.has(r.id)) return false;
-    seenIds.add(r.id);
-    return true;
-  });
+  // 每个重复分组只留一条代表：
+  // 保留的那条在范围内就用它，不在就用范围内的那条（否则这段录音会
+  // 整个掉出范围）。真正被去掉的才是「排除了几条」。
+  const dedup = includeDuplicates
+    ? { records: ctx.records.filter(inRange), excludedIds: [] as string[] }
+    : pickRepresentatives(ctx.records, inRange);
+  const uniqueRecords = dedup.records;
 
   const options = {
     lastN,
@@ -617,17 +564,10 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   if (compare === 'baseline' && !baselineRecordId) {
     text += '\n未设置基线记录，无法比较基线；可先在分析页把某条记录设为基线。';
   }
-  // 只说「本次样本里排除了几条」——历史里的重复可能落在筛选范围之外，
-  // 说「排除了 N 条」容易被理解成「这 N 条本来要算进来」。
-  if (duplicateIds.size > 0) {
-    const fromTs = from ? Date.parse(`${from}T00:00:00`) : null;
-    const toTs = to ? Date.parse(`${to}T23:59:59.999`) : null;
-    const inScope = countDuplicatesInScope(ctx.records, duplicateIds, {
-      mode,
-      from: Number.isFinite(fromTs) ? fromTs : null,
-      to: Number.isFinite(toTs) ? toTs : null,
-    });
-    text += `\n已排除 ${inScope} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
+  // 「排除了几条」= **真正被去掉**的那些：范围内有两条、只留一条 → 1 条；
+  // 范围内只有 1 条、它被保留 → 0 条。
+  if (dedup.excludedIds.length > 0) {
+    text += `\n已排除 ${dedup.excludedIds.length} 条重复记录（同一份录音的副本，默认不参与趋势计算）。`
       + '用户明确要求按全部记录计算时，加上 includeDuplicates=true。';
   } else if (includeDuplicates) {
     text += '\n已按用户要求包含全部记录（默认会排除重复记录）。';
