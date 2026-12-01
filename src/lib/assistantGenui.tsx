@@ -20,6 +20,11 @@ const MIN_HEIGHT = 120;
 /** 高度完全跟随内容（不设可视上限，避免出现内部滚动条）；这个值只是防跑飞的保险 */
 const MAX_HEIGHT = 6000;
 const INITIAL_HEIGHT = 220;
+/**
+ * 加载看门狗：iframe 内脚本可能死循环或崩溃，届时永远收不到高度上报。
+ * 超时后卸载 iframe 并显示可重试的失败提示，避免一个组件把整页卡住。
+ */
+const LOAD_TIMEOUT_MS = 5000;
 
 const VAR_NAMES = [
   '--c-surface', '--c-surface-rgb',
@@ -163,6 +168,9 @@ export function GenUiBlock({ html }: { html: string }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
   const [doc, setDoc] = useState(() => buildGenUiDocument(html));
+  // 看门狗状态：'pending' 等待首个高度上报，'ok' 已就绪，'failed' 超时/异常
+  const [loadState, setLoadState] = useState<'pending' | 'ok' | 'failed'>('pending');
+  const [retryKey, setRetryKey] = useState(0);
   // 主题变化时重新套壳，让组件配色跟随应用（不重新挂载 iframe 的交互状态）
   const themeKey = useStore((s) => [
     s.settings.theme, s.settings.huePreset, s.settings.hue,
@@ -173,25 +181,52 @@ export function GenUiBlock({ html }: { html: string }) {
     const id = requestAnimationFrame(() => {
       setDoc(buildGenUiDocument(html));
       setHeight(INITIAL_HEIGHT);
+      setLoadState('pending');
     });
     return () => cancelAnimationFrame(id);
-  }, [html, themeKey]);
+  }, [html, themeKey, retryKey]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== iframeRef.current?.contentWindow) return;
       const data = e.data as { type?: string; height?: unknown };
       if (data?.type !== 'svt-genui-height' || typeof data.height !== 'number') return;
+      setLoadState('ok');
       setHeight(Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.ceil(data.height))));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  // 看门狗：装载后一直收不到高度上报就判定失败，卸载 iframe
+  useEffect(() => {
+    if (loadState !== 'pending') return;
+    const timer = window.setTimeout(() => setLoadState('failed'), LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [loadState, retryKey]);
+
   if (html.length > MAX_GENUI_CHARS) {
     return (
       <div className="my-3 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
         {t('assistant.genuiTooLarge')}
+      </div>
+    );
+  }
+
+  if (loadState === 'failed') {
+    return (
+      <div className="my-3 flex items-center gap-2 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
+        <span className="min-w-0 flex-1">{t('assistant.genuiFailed')}</span>
+        <button
+          type="button"
+          onClick={() => {
+            setLoadState('pending');
+            setRetryKey((k) => k + 1);
+          }}
+          className="shrink-0 rounded-full px-2 py-1 font-medium text-accent transition-opacity hover:opacity-70"
+        >
+          {t('assistant.genuiRetry')}
+        </button>
       </div>
     );
   }
@@ -202,6 +237,7 @@ export function GenUiBlock({ html }: { html: string }) {
       onClick={(e) => e.stopPropagation()}
     >
       <iframe
+        key={retryKey}
         ref={iframeRef}
         title={t('assistant.genuiTitle')}
         sandbox="allow-scripts"
