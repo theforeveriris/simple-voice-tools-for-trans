@@ -171,16 +171,21 @@ export function RecordingRecoveryPrompt() {
       // 再存记录会覆盖别人存的，写回草稿会把 id 指向别人的记录。
       // saveClaimedDraft 把「检查认领 → 存 → 写回」包在一个临界区里
       // （有 Web Locks 时用跨标签页锁），认领被接管时直接放弃。
-      const saved = await saveClaimedDraft(meta.id, claim.id, record.id, async () => {
-        const ok = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
-        return ok;
-      });
+      const saved = await saveClaimedDraft(
+        meta.id,
+        claim.id,
+        record.id,
+        record,
+        savedAudio ?? null,
+      );
       if (!saved) {
         // 认领已经不属于我了（另一次恢复接管了这份草稿），
         // 或者写库失败。两种情况都不该继续——记录可能已经被别人存过了。
         toast.error(t('recover.failed'));
         return;
       }
+      // 记录已经在上面的事务里写进 IndexedDB 了，这里只更新内存视图
+      useHistoryStore.getState().addRecordToMemory(record);
       setDraft(null);
       // 应用锁切换会卸载/重挂本组件；清掉扫描缓存，避免恢复后再次弹出
       startupScan = Promise.resolve(null);

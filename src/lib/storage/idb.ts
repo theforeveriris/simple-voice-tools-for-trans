@@ -262,6 +262,61 @@ export async function idbGetKV<T>(key: string): Promise<T | undefined> {
   return withStore<T | undefined>(STORE_KV, 'readonly', (s) => s.get(key) as IDBRequest<T | undefined>);
 }
 
+/**
+ * 跨仓库的原子事务。
+ *
+ * 恢复录音的「存记录 + 写回草稿」必须是一个整体：
+ * 中间如果被另一个标签页插进来（认领被接管），就会出现
+ * 「记录存了、草稿却指向别人的记录」这种错位。
+ *
+ * IndexedDB 的事务在同一个 readwrite 事务里覆盖多个仓库时是原子的：
+ * 提交前别的标签页看不到中间状态，事务之间也不会互相穿插。
+ *
+ * @param stores 参与的仓库名
+ * @param fn 事务体：拿到各仓库的对象存储后自己读写；
+ *   返回 false 表示放弃（事务回滚，不做任何写入）
+ */
+export function idbTransaction<T>(
+  stores: string[],
+  fn: (tx: IDBTransaction) => T | Promise<T> | false,
+): Promise<T | false> {
+  const db = openDb();
+  return db.then((database) => new Promise<T | false>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = database.transaction(stores, 'readwrite');
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let result: T | undefined;
+    let failed = false;
+    tx.oncomplete = () => resolve(failed ? false : (result as T));
+    tx.onerror = () => reject(tx.error ?? new Error('Transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    void (async () => {
+      try {
+        const value = await fn(tx);
+        if (value === false) {
+          // 放弃：回滚，不写入任何东西
+          failed = true;
+          tx.abort();
+          return;
+        }
+        result = value;
+      } catch (err) {
+        failed = true;
+        try {
+          tx.abort();
+        } catch {
+          // 已经结束了
+        }
+        reject(err);
+      }
+    })();
+  }));
+}
+
 export function idbPutKV(key: string, value: unknown): Promise<void> {
   return withStore(STORE_KV, 'readwrite', (s) => {
     s.put(value, key);

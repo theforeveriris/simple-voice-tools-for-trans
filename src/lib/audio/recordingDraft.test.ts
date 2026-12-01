@@ -22,6 +22,41 @@ vi.mock('@/lib/storage/idb', () => ({
   },
   idbGetRecord: async (id: string) => h.records.find((record) => record.id === id),
   idbGetAudio: async (id: string) => h.audio.get(id) ?? null,
+  idbPutRecord: async (record: { id: string }) => {
+    const idx = h.records.findIndex((r) => r.id === record.id);
+    if (idx >= 0) h.records[idx] = record;
+    else h.records.push(record);
+  },
+  idbPutAudio: async (id: string, blob: Blob) => {
+    h.audio.set(id, blob);
+  },
+  // 事务：内存版直接执行回调（没有真正的回滚语义，
+  // 但足以验证「认领不匹配时放弃」这条路径）
+  idbTransaction: async (
+    _stores: string[],
+    fn: (tx: unknown) => unknown,
+  ) => {
+    const store = {
+      objectStore: (name: string) => ({
+        get: (key: string) => ({
+          result: name === 'kv' ? h.kv.get(key) : h.records.find((r) => r.id === key),
+        }),
+        put: (value: unknown, key?: string) => {
+          if (name === 'kv') h.kv.set(key!, value);
+          else if (name === 'records') {
+            const rec = value as { id: string };
+            const idx = h.records.findIndex((r) => r.id === rec.id);
+            if (idx >= 0) h.records[idx] = rec;
+            else h.records.push(rec);
+          }
+        },
+      }),
+    };
+    return (await fn(store)) as unknown;
+  },
+  STORE_RECORDS: 'records',
+  STORE_AUDIO: 'audio',
+  STORE_KV: 'kv',
 }));
 
 import {
@@ -108,13 +143,10 @@ describe('recordingDraft', () => {
     await claimRecordingDraft(meta.id);
 
     // 第一次恢复这时才想存：认领已经不是它的了 → 放弃
-    let saved = false;
-    const ok = await saveClaimedDraft(meta.id, first!.id, 'rec_1', async () => {
-      saved = true;
-      return true;
-    });
+    const ok = await saveClaimedDraft(meta.id, first!.id, 'rec_1', { id: 'rec_1' }, null);
     expect(ok).toBe(false);
-    expect(saved).toBe(false);
+    // 记录没有写进库
+    expect(h.records.find((r) => r.id === 'rec_1')).toBeUndefined();
   });
 
   it('认领还在时，存记录并写回草稿', async () => {
@@ -122,11 +154,41 @@ describe('recordingDraft', () => {
     appendRecordingDraftChunk(0, new Blob(['abc']));
 
     const claim = await claimRecordingDraft(meta.id);
-    const ok = await saveClaimedDraft(meta.id, claim!.id, 'rec_1', async () => true);
+    const ok = await saveClaimedDraft(meta.id, claim!.id, 'rec_1', { id: 'rec_1' }, null);
     expect(ok).toBe(true);
     // 草稿里写回了记录 id
     const draft = await loadRecordingDraft();
     expect(draft?.meta.recordId).toBe('rec_1');
+  });
+
+  it('认领在存之前被接管时，不能写入记录', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    // 另一次恢复接管（认领过期后换了 id）
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    await claimRecordingDraft(meta.id);
+
+    // 第一次恢复这时才想存：认领已经不是它的了 → 放弃
+    const ok = await saveClaimedDraft(meta.id, first!.id, 'rec_1', { id: 'rec_1' }, null);
+    expect(ok).toBe(false);
+    // 记录没有写进库
+    expect(h.records.find((r) => r.id === 'rec_1')).toBeUndefined();
+  });
+
+  it('存与写回是一个整体：认领不匹配时两者都不发生', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const claim = await claimRecordingDraft(meta.id);
+    // 假装草稿 id 不匹配（换了别的草稿）：事务应当放弃
+    const ok = await saveClaimedDraft('other-draft', claim!.id, 'rec_1', { id: 'rec_1' }, null);
+    expect(ok).toBe(false);
+    expect(h.records.find((r) => r.id === 'rec_1')).toBeUndefined();
+    // 草稿里也没有被写回
+    const draft = await loadRecordingDraft();
+    expect(draft?.meta.recordId).toBeUndefined();
   });
 
   it('写入元数据与音频块后可重组 Blob', async () => {

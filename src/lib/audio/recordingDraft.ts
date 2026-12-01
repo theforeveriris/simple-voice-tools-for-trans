@@ -7,7 +7,8 @@
  */
 
 import {
-  idbDeleteKV, idbDeleteKVByPrefix, idbGetAudio, idbGetRecord, idbGetKV, idbPutKV,
+  idbDeleteKV, idbDeleteKVByPrefix, idbGetAudio, idbGetRecord, idbGetKV, idbPutAudio,
+  idbPutKV, idbPutRecord, idbTransaction, STORE_AUDIO, STORE_KV, STORE_RECORDS,
 } from '@/lib/storage/idb';
 import type { AnalysisRecord, TestMode } from '@/types';
 
@@ -203,23 +204,54 @@ export async function saveClaimedDraft(
   draftId: string,
   claimId: string,
   recordId: string,
-  save: () => Promise<boolean>,
+  record: unknown,
+  audio: Blob | null,
 ): Promise<boolean> {
-  const run = async (): Promise<boolean> => {
-    // 存之前确认认领还在我手上
+  // 没有 Web Locks 时靠 IndexedDB 事务保证原子性：
+  // 「检查认领 → 存记录与音频 → 写回草稿」在同一个 readwrite 事务里，
+  // 别的标签页看不到中间状态，也不会插进中间。
+  // （有 Web Locks 时用锁更简单：整个临界区互斥。）
+  if (typeof navigator === 'undefined' || !navigator.locks) {
+    return saveClaimedDraftAtomic(draftId, claimId, recordId, record, audio);
+  }
+  return navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, async () => {
+    // 锁内仍然要检查认领：锁只保证互斥，不保证认领还是我的
     if (!(await ownsDraftClaim(draftId, claimId))) return false;
-    const ok = await save();
-    if (!ok) return false;
-    // 存完之后、写回草稿之前再确认一次：
-    // 期间认领可能被接管，这时写回会把 id 指向别人的记录。
-    if (!(await ownsDraftClaim(draftId, claimId))) return false;
+    await idbPutRecord(record);
+    if (audio) await idbPutAudio(recordId, audio);
     await linkRecordingDraftRecord(recordId, draftId);
     return true;
-  };
-  if (typeof navigator !== 'undefined' && navigator.locks) {
-    return navigator.locks.request(CLAIM_LOCK, { mode: 'exclusive' }, run);
-  }
-  return run();
+  });
+}
+
+/**
+ * 没有 Web Locks 时的原子保存：全部写在一个 IndexedDB 事务里。
+ *
+ * 事务体里先读草稿的认领——不匹配就放弃（回滚）。
+ * 读与写都在同一个事务里，别的标签页要么看到事务前、要么看到事务后，
+ * 不会看到中间状态，所以「检查通过之后认领被接管」这种情况不会发生。
+ */
+async function saveClaimedDraftAtomic(
+  draftId: string,
+  claimId: string,
+  recordId: string,
+  record: unknown,
+  audio: Blob | null,
+): Promise<boolean> {
+  const result = await idbTransaction(
+    [STORE_RECORDS, STORE_AUDIO, STORE_KV],
+    (tx) => {
+      const meta = tx.objectStore(STORE_KV).get(META_KEY) as IDBRequest<RecordingDraftMeta | undefined>;
+      const current = meta.result;
+      if (!current || current.id !== draftId) return false;
+      if (current.claim?.id !== claimId) return false;
+      tx.objectStore(STORE_RECORDS).put(record);
+      if (audio) tx.objectStore(STORE_AUDIO).put(audio, recordId);
+      tx.objectStore(STORE_KV).put({ ...current, recordId }, META_KEY);
+      return true;
+    },
+  );
+  return result === true;
 }
 
 /**

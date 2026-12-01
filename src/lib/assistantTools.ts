@@ -549,7 +549,15 @@ function getTrends(args: Record<string, unknown>, ctx: AssistantToolContext): As
   const dedup = includeDuplicates
     ? { records: ctx.records.filter(inRange), excludedIds: [] as string[] }
     : pickRepresentatives(ctx.records, inRange);
-  const uniqueRecords = dedup.records;
+  // 基线要留着做对比，即使它不在范围内（基线是三个月前录的，
+  // 而这次查的是最近一周——对比仍然有意义）。
+  // 但它**不进趋势样本**：样本是「最近这批记录」。
+  const baselineRecord = baselineRecordId
+    ? ctx.records.find((r) => r.id === baselineRecordId) ?? null
+    : null;
+  const uniqueRecords = baselineRecord && !dedup.records.some((r) => r.id === baselineRecord.id)
+    ? [...dedup.records, baselineRecord]
+    : dedup.records;
 
   const options = {
     lastN,
