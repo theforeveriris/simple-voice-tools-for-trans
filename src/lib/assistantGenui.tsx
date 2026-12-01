@@ -10,10 +10,12 @@
  * 保存，重新打开时按当前主题重新套壳渲染。
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
+import { TriangleAlert } from 'lucide-react';
 import { stripGenUiScripts } from './assistantGenuiScript';
+import { auditGenUiA11y, genUiA11yIssueKeys } from './assistantGenuiA11y';
 import {
   GENUI_ACTION_MESSAGE,
   parseGenUiActionIntent,
@@ -113,6 +115,15 @@ input, select, textarea {
 }
 input[type="range"] { border: 0; padding: 0; margin: 0; background: transparent; accent-color: var(--c-accent); width: 100%; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--c-accent); }
+/* 可见焦点：键盘操作必须能看到当前焦点在哪 */
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
+/* 触控区不小于 40px（图标按钮靠 padding 撑开） */
+button, select, input[type="checkbox"], input[type="radio"] { min-height: 40px; }
+input[type="checkbox"], input[type="radio"] { min-height: 20px; min-width: 20px; }
+/* 尊重系统的「减少动效」 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
 .svt-card { background: var(--c-surface-hi); border-radius: 14px; padding: 12px; }
 .svt-title { font-size: 13px; font-weight: 600; }
 .svt-muted { color: var(--c-ink-2); font-size: 11px; }
@@ -284,6 +295,12 @@ export function GenUiBlock({
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
+  // 可访问性审查：模型生成的 HTML 可能缺语义标签 / 命名，命中的问题以提示条展示
+  const a11yNotes = useMemo(() => {
+    const report = auditGenUiA11y(html);
+    if (!report.hasIssues) return [];
+    return genUiA11yIssueKeys(report.issues).map((key) => t(key));
+  }, [html]);
   // 懒挂载：只有进入视口才创建 iframe；离屏后卸载，长对话里不会攒一堆 iframe
   const holderRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -411,6 +428,12 @@ export function GenUiBlock({
       className="my-3 overflow-hidden rounded-2xl bg-card p-3 shadow-[0_2px_10px_rgba(28,25,45,0.05)]"
       onClick={(e) => e.stopPropagation()}
     >
+      {a11yNotes.length > 0 && (
+        <p className="mb-2 flex items-start gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-700 dark:text-amber-300">
+          <TriangleAlert size={11} className="mt-0.5 shrink-0" />
+          <span>{a11yNotes.join('；')}</span>
+        </p>
+      )}
       {live && !running && (
         <div className="mb-2 flex items-center gap-2 rounded-xl bg-surface-hi/60 px-2.5 py-1.5 text-[10px] text-ink-2">
           <span className="min-w-0 flex-1">{t('assistant.genuiRunHint')}</span>

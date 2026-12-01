@@ -202,6 +202,8 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 需要交互控件（指标网格 / 滑块 / 开关 / 分段选择 / 表格 / 提示条）时，优先用 ```widget 围栏放一个 JSON 对象，由站点渲染：主题、可访问性、响应式都由站点保证，也更省 token。',
   '- 支持的 type：metrics（metrics: [{label,value,unit?,emphasis?}]）、slider（slider: {min,max,step?,value?,label?,unit?}）、switch（switch: {checked?,label?}）、segmented（segmented: {options:[{id,label}],value?,label?}）、table（table: {columns:[],rows:[[]]}）、note（note: {text,tone?:neutral|info|success|warning|error}）。可另加 title / description。',
   '- widget 只表达交互与展示，不会读取用户数据；数据必须来自工具结果。纯文字能讲清就不要用 widget。',
+  '【可访问性】',
+  '- 生成 HTML 组件时必须用语义标签（button / input / label / table），给每个交互元素可读名称（文本或 aria-label），不要用 div 冒充按钮；标题层级不要跳级；状态不能只靠颜色表达。站点会做静态审查并在组件上方提示问题。',
   '- 组件里的按钮可以提议一个动作：在按钮上写 data-svt-action="setTarget" data-min="120" data-max="220"（或 setBaseline / open）。动作会先经过站点校验并弹出确认卡，用户确认后才生效；组件本身没有权限直接改数据。',
   '【genui 交互组件】',
   '- 只在原生图表 + Markdown 不够时使用：滑块、开关、对比切换、计算器、可点选面板；普通解释不要用 genui。',
