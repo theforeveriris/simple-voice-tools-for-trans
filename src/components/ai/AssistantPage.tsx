@@ -189,7 +189,7 @@ const ASSISTANT_VISUAL_GUIDE = [
   '- 一次要问几个互不依赖的问题（如方向、频率、时长）时，用 ask_choice_set 放进同一张卡片分页回答、一次提交；如果下一题取决于上一题答案，则用 ask_choice 逐轮询问。',
   '【引用记录图表】',
   '- 单条记录：![一句说明](record://<记录id>/<kind>)；kind 只能是 pitch（音高）/ formant（F1/F2）/ energy（能量）/ vowel（元音散点）。',
-  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 只能是 f0（平均基频）/ mpt（最长声时）/ cpps；n 取 2–20，默认 8。',
+  '- 多记录趋势：![一句说明](trend://<metric>/last:<n>)；metric 可选 f0（平均基频）/ f1（F1 均值）/ f2（F2 均值）/ mpt（最长声时）/ cpps / jitter / shimmer / hnr / inTarget（靶标命中）/ duration（录音时长）；n 取 2–20，默认 8。',
   '- 两条对比：![一句说明](compare://<idA>,<idB>/<kind>)；kind 只能是 pitch / formant / energy。',
   '- 记录 id 必须来自下方历史清单的「id」字段或【本轮工具查询结果】；没有可用记录时如实说明并请用户提供 id，绝不编造。',
   '- 图表是证据，不是装饰：放在相关结论之后；每条回复最多 2 张，同一记录最多 2 种图；不要每段都配图，也不要用文字重复图里已能看出的所有数字。',

@@ -32,8 +32,15 @@ describe('renderAssistantMessage', () => {
     expect(compare[0]).toMatchObject({ type: 'img', compare: { a: 'a-1', b: 'b-2', kind: 'formant' } });
   });
 
+  it('新增的趋势指标（f1 / f2 / jitter / shimmer / hnr / inTarget / duration）都能解析', () => {
+    for (const metric of ['f1', 'f2', 'jitter', 'shimmer', 'hnr', 'inTarget', 'duration']) {
+      const parts = renderAssistantMessage(`![趋势](trend://${metric}/last:6)`);
+      expect(parts[0].type === 'img' && parts[0].trend?.metric).toBe(metric);
+    }
+  });
+
   it('非法 trend 指标保留为图表占位而不会被当成正文', () => {
-    const parts = renderAssistantMessage('![趋势](trend://jitter/last:8)');
+    const parts = renderAssistantMessage('![趋势](trend://bogus/last:8)');
     expect(parts[0].type).toBe('img');
     if (parts[0].type === 'img') expect(parts[0].chartError).toBe('unknown-metric');
   });

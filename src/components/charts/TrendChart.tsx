@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { BAND_COLORS, getBandRanges } from '@/constants';
-import { trendMetricValue } from '@/lib/trendMetric';
+import { trendMetricValue, TREND_METRIC_META } from '@/lib/trendMetric';
 import type { TrendMetric } from '@/lib/trendMetric';
 import { chartPalette, roundRectPath } from './chartPainters';
 import { t } from '@/i18n';
@@ -234,7 +234,7 @@ function drawTrend(
     const d = new Date(sel.createdAt);
     const valLabel = metric === 'f0'
       ? `${v.toFixed(1)} Hz（${sel.stats.p10F0.toFixed(0)}–${sel.stats.p90F0.toFixed(0)}）`
-      : metric === 'mpt' ? `${v.toFixed(1)} s` : `${v.toFixed(1)} dB`;
+      : `${v.toFixed(1)} ${TREND_METRIC_META[metric].unit}`;
     const label = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${valLabel}`;
     ctx.font = '600 11px "Inter Tight", system-ui, sans-serif';
     const tw = ctx.measureText(label).width;
