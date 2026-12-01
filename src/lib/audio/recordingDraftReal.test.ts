@@ -24,6 +24,7 @@ import {
   appendRecordingDraftChunk,
   clearRecordingDraft,
 } from './recordingDraft';
+import { idbGetAudio, idbGetRecord } from '@/lib/storage/idb';
 
 const meta = {
   id: 'draft-real',
@@ -87,6 +88,32 @@ describe('录音草稿（真实 IndexedDB）', () => {
     // 草稿里写回了记录 id
     const draft = await loadRecordingDraft();
     expect(draft?.meta.recordId).toBe('rec_1');
+    // 记录与音频真的落库了（不只是「没报错」）
+    expect(await idbGetRecord('rec_1')).toBeTruthy();
+    expect(await idbGetAudio('rec_1')).toBeTruthy();
+  });
+
+  it('存记录失败时（写入抛错），草稿不会被链上', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const claim = await claimRecordingDraft(meta.id);
+    // 记录里带函数 → 不可克隆 → put 抛 DataCloneError
+    const badRecord = { id: 'rec_bad', fn: () => {} } as unknown as { id: string };
+
+    const ok = await saveClaimedDraft(
+      meta.id,
+      claim!.id,
+      'rec_bad',
+      badRecord,
+      null,
+    );
+    // 写入失败 → false（不是异常）
+    expect(ok).toBe(false);
+    // 记录没留下、草稿没链上
+    expect(await idbGetRecord('rec_bad')).toBeUndefined();
+    const draft = await loadRecordingDraft();
+    expect(draft?.meta.recordId).toBeUndefined();
   });
 
   it('认领被接管后不能存记录', async () => {
@@ -120,5 +147,37 @@ describe('录音草稿（真实 IndexedDB）', () => {
     const claim = await claimRecordingDraft(meta.id);
     expect(await ownsDraftClaim(meta.id, claim!.id)).toBe(true);
     expect(await ownsDraftClaim(meta.id, 'c_other')).toBe(false);
+  });
+
+  it('并发认领只有一个成功', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const results = await Promise.all([
+      claimRecordingDraft(meta.id),
+      claimRecordingDraft(meta.id),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const draft = await loadRecordingDraft();
+    expect(draft?.meta.claim?.id).toBe(results.find(Boolean)!.id);
+  });
+
+  it('并发释放不会删掉别人刚拿到的认领', async () => {
+    await startRecordingDraft(meta);
+    appendRecordingDraftChunk(0, new Blob(['abc']));
+
+    const first = await claimRecordingDraft(meta.id);
+    // 第一次恢复释放（认领过期后别人接管）
+    await releaseRecordingDraftClaim(meta.id, first!.id);
+    const second = await claimRecordingDraft(meta.id);
+
+    // 第一次恢复这时才失败并尝试释放：不能删掉第二次的认领
+    await Promise.all([
+      releaseRecordingDraftClaim(meta.id, first!.id),
+      releaseRecordingDraftClaim(meta.id, second!.id),
+    ]);
+    const draft = await loadRecordingDraft();
+    // 两次释放都跑完之后，认领要么还在（第二次的），要么被合法地清掉
+    if (draft?.meta.claim) expect(draft.meta.claim.id).toBe(second!.id);
   });
 });

@@ -283,6 +283,7 @@ export async function idbGetKV<T>(key: string): Promise<T | undefined> {
 export function idbTransaction<T>(
   stores: string[],
   fn: (tx: IDBTransaction) => T | Promise<T> | false,
+  options?: { onError?: (err: unknown) => void },
 ): Promise<T | false> {
   const db = openDb();
   return db.then((database) => new Promise<T | false>((resolve, reject) => {
@@ -341,7 +342,7 @@ export function idbTransaction<T>(
             tx.abort();
           } catch {
             // 事务已经结束了
-            resolve(false);
+            settleFalse();
           }
           return;
         }
@@ -352,9 +353,13 @@ export function idbTransaction<T>(
         try {
           tx.abort();
         } catch {
-          // 已经结束了
+          // 事务已经结束了
         }
-        reject(err);
+        // 写入失败（DataCloneError / 配额满 / 约束冲突…）：
+        // 事务已经回滚，调用方要的是「没存成」而不是一个异常。
+        // 但如果调用方想区分原因，可以看 options.onError。
+        options?.onError?.(err);
+        settleFalse();
       }
     })();
   }));
