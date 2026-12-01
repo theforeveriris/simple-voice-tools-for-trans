@@ -82,6 +82,30 @@ describe('stripGenUiScripts', () => {
     expect(out).toContain('hello');
     expect(out).toContain('<b>world</b>');
   });
+
+  it('空元素（meta / link / embed）只丢开始标签，不吞掉后面的内容', () => {
+    const out = stripGenUiScripts('<meta charset="utf-8"><p>Result</p>');
+    expect(out).not.toContain('meta');
+    expect(out).toContain('<p>Result</p>');
+  });
+
+  it('属性值解码后只转义一次（不二次编码）', () => {
+    const out = stripGenUiScripts('<input value="A &amp; B">');
+    expect(out).toContain('value="A &amp; B"');
+    expect(out).not.toContain('&amp;amp;');
+  });
+
+  it('链接里的编码分隔符按解码后的值判断安全', () => {
+    // javascript%3Aalert(1) 解码后是 javascript: → 必须丢掉
+    const out = stripGenUiScripts('<a href="javascript%3Aalert(1)">x</a>');
+    expect(out).not.toContain('href');
+  });
+
+  it('保留编码过的普通链接', () => {
+    const out = stripGenUiScripts('<a href="https://example.com/?a=1&amp;b=2">x</a>');
+    expect(out).toContain('href="https://example.com/?a=1&amp;b=2"');
+    expect(out).not.toContain('&amp;amp;');
+  });
 });
 
 describe('neutralizeInfiniteLoops', () => {

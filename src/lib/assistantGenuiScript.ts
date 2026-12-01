@@ -14,6 +14,15 @@
 /** 危险标签：整块丢弃（脚本、框架嵌入、外链资源） */
 const DANGEROUS_TAGS = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'base', 'form', 'link', 'meta']);
 
+/**
+ * 空元素（void）：没有结束标签。
+ *
+ * 它们的「结束标签」永远找不到——若按普通元素去找结束标签，会一路找到文档末尾，
+ * 把后面的正常内容一起吞掉（`<meta charset="utf-8"><p>结果</p>` 里的 <p> 会消失）。
+ * 这类标签只丢掉开始标签本身。
+ */
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
 /** 危险属性：事件处理器与外链加载 */
 const EVENT_ATTR = /^on[a-z]+$/i;
 const URL_ATTR = /^(?:src|href|action|formaction|data|poster|background|srcset|xlink:href)$/i;
@@ -102,11 +111,12 @@ export function stripGenUiScripts(html: string): string {
 
     // 危险标签：连内容一起丢弃（script 的内容是代码，不能留下）
     if (DANGEROUS_TAGS.has(tagName)) {
-      if (!selfClosing) {
+      if (!selfClosing && !VOID_TAGS.has(tagName)) {
         // findClosingTag 返回「结束标签之后」的位置：整段（含结束标签）丢弃，
         // 避免 </script> 又被当成普通结束标签写回去
         i = findClosingTag(html, tagName, tagEnd + 1);
       } else {
+        // 空元素（meta / link / embed…）没有结束标签：只丢开始标签本身
         i = tagEnd + 1;
       }
       continue;
@@ -163,17 +173,42 @@ function findClosingTag(html: string, tagName: string, from: number): number {
   return html.length;
 }
 
-/** 解析属性串为 [name, value][] */
+/**
+ * 解析属性串为 [name, value][]（value 已解码）。
+ *
+ * 源文本里是编码过的（`value="A &amp; B"`），浏览器看到的却是解码后的
+ * `A & B`。这里先解码再做安全判断与写回，避免二次转义把内容改坏
+ * （`A &amp;amp; B`），也避免编码过的分隔符改变链接含义。
+ */
 function parseAttrs(attrText: string): [string, string][] {
   const out: [string, string][] = [];
   const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*("([^"]*)"|'([^']*)'|([^\s"'`=<>]+)))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(attrText)) !== null) {
     const name = m[1];
-    const value = m[3] ?? m[4] ?? m[5] ?? '';
-    out.push([name, value]);
+    const raw = m[3] ?? m[4] ?? m[5] ?? '';
+    out.push([name, decodeEntities(raw)]);
   }
   return out;
+}
+
+/** 解码 HTML 实体（属性值里的 &amp; &lt; &quot; &#39; 等） */
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&#(\d+);/g, (_, code) => {
+      const num = Number(code);
+      return Number.isFinite(num) && num >= 0 && num <= 0x10ffff ? String.fromCodePoint(num) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, code) => {
+      const num = Number.parseInt(code, 16);
+      return Number.isFinite(num) && num >= 0 && num <= 0x10ffff ? String.fromCodePoint(num) : '';
+    })
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
 }
 
 /** 过滤危险属性，返回可安全写回的属性串 */
@@ -204,12 +239,27 @@ function isSafeUrl(value: string): boolean {
   if (v.startsWith('#') || v.startsWith('/')) return true;
   // 有协议时只放行 http(s) 与受限的 data: / blob:
   const proto = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(v);
-  if (!proto) return true; // 相对路径
+  if (!proto) {
+    // 没有明文协议，但可能百分号编码过（javascript%3Aalert(1)）：
+    // 浏览器会解码后再当协议处理，这里按解码后的值再判一次
+    const decoded = safeDecode(v);
+    if (decoded !== v) return isSafeUrl(decoded);
+    return true; // 相对路径
+  }
   const scheme = proto[1].toLowerCase();
   if (scheme === 'http' || scheme === 'https') return true;
   if (scheme === 'data') return /^(?:data:image\/|data:audio\/|data:video\/)/i.test(v);
   if (scheme === 'blob') return true;
   return false;
+}
+
+/** 尝试百分号解码（失败返回原串） */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 /** 属性值转义（防止引号逃逸出属性） */
