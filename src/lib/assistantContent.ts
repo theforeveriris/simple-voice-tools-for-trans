@@ -19,12 +19,30 @@ export type AssistantPart =
   | { type: 'md'; content: string }
   | AssistantChartPart
   | { type: 'genui'; content: string; live?: boolean }
-  | { type: 'genui-pending' };
+  | { type: 'genui-pending' }
+  /** 未闭合且已定稿：围栏内容降级为纯文本，并附一条提示 */
+  | { type: 'genui-broken'; content: string; notice: string };
 
 const GENUI_FENCE = /```genui(-live)?[ \t]*\r?\n([\s\S]*?)```/gi;
 const GENUI_OPEN = /```genui(-live)?[ \t]*\r?\n/i;
 
-export function renderAssistantMessage(text: string): AssistantPart[] {
+export interface RenderAssistantOptions {
+  /**
+   * 是否已定稿。
+   *
+   * 流式过程中未闭合的围栏返回 pending（继续等）；
+   * 定稿后仍未闭合说明模型漏写或被截断，围栏内容降级为纯文本 + 提示，
+   * 不再永久显示「正在生成」。
+   */
+  final?: boolean;
+  /** 定稿后未闭合时的提示文案 */
+  brokenNotice?: string;
+}
+
+export function renderAssistantMessage(
+  text: string,
+  options: RenderAssistantOptions = {},
+): AssistantPart[] {
   const out: AssistantPart[] = [];
 
   const pushMd = (chunk: string) => {
@@ -51,7 +69,19 @@ export function renderAssistantMessage(text: string): AssistantPart[] {
   const open = rest.search(GENUI_OPEN);
   if (open >= 0) {
     pushMd(rest.slice(0, open));
-    out.push({ type: 'genui-pending' });
+    if (options.final) {
+      // 定稿仍未闭合：围栏内容降级成纯文本，避免「正在生成」永久转圈
+      const tail = rest.slice(open);
+      const body = tail.replace(GENUI_OPEN, '').trim();
+      if (body) pushMd(body);
+      out.push({
+        type: 'genui-broken',
+        content: body,
+        notice: options.brokenNotice ?? '',
+      });
+    } else {
+      out.push({ type: 'genui-pending' });
+    }
   } else {
     pushMd(rest);
   }

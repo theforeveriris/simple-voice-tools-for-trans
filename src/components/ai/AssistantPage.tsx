@@ -25,7 +25,7 @@ import { motion } from 'framer-motion';
 import { MOTION } from '@/lib/motion';
 import {
   ArrowUp, Ban, Brain, Check, ChevronDown, Copy, Download, GitBranch, ListTree, Loader2, MoreHorizontal, PanelRight, Paperclip, X,
-  Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, AudioLines, ArrowLeft, Settings2, Star, Shield, ShieldOff,
+  Pencil, Plus, RotateCcw, Sparkles, Square, Trash2, AudioLines, ArrowLeft, Settings2, Star, Shield, ShieldOff, TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
@@ -406,8 +406,11 @@ function ThinkBlock({
 }
 
 /** 消息正文：record:// 图表 / genui 组件独立成块，其余 Markdown（解析结果随文本缓存） */
-const MessageBody = memo(function MessageBody({ text }: { text: string }) {
-  const parts = useMemo(() => renderAssistantMessage(text), [text]);
+const MessageBody = memo(function MessageBody({ text, final = true }: { text: string; final?: boolean }) {
+  const parts = useMemo(
+    () => renderAssistantMessage(text, { final, brokenNotice: t('assistant.genuiTruncated') }),
+    [text, final],
+  );
   return (
     <>
       {parts.map((p, i) => {
@@ -450,6 +453,15 @@ const MessageBody = memo(function MessageBody({ text }: { text: string }) {
             <span key={i} className="my-2 flex items-center gap-1.5 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
               <Loader2 size={11} className="animate-spin" />
               {t('assistant.genuiPending')}
+            </span>
+          );
+        }
+        if (p.type === 'genui-broken') {
+          // 未闭合围栏（模型漏写或被截断）：提示组件不完整，内容已降级为正文
+          return (
+            <span key={i} className="my-2 flex items-center gap-1.5 rounded-2xl bg-card px-3 py-2 text-[11px] text-ink-2">
+              <TriangleAlert size={11} className="shrink-0 text-amber-500" />
+              {t('assistant.genuiTruncated')}
             </span>
           );
         }
@@ -566,7 +578,7 @@ const Bubble = memo(function Bubble({
           ? null
           : (m.content || (streaming ? (liveThink ? '' : '…') : '')))
         : (m.content
-          ? <MessageBody text={m.content} />
+          ? <MessageBody text={m.content} final={!streaming} />
           : (streaming ? (liveThink ? '' : '…') : ''))}
       {!mine && !streaming && m.context?.pendingChoice && (
         <ChoiceCard

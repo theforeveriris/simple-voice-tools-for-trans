@@ -74,4 +74,20 @@ describe('renderAssistantMessage', () => {
     const parts = renderAssistantMessage('说明\n```genui-live\n<div>半截');
     expect(parts.map((p) => p.type)).toEqual(['md', 'genui-pending']);
   });
+
+  it('定稿后未闭合的围栏降级为正文加提示', () => {
+    const parts = renderAssistantMessage('说明\n```genui\n<div>半截', {
+      final: true,
+      brokenNotice: '截断了',
+    });
+    expect(parts.map((p) => p.type)).toEqual(['md', 'md', 'genui-broken']);
+    const broken = parts[parts.length - 1];
+    expect(broken.type === 'genui-broken' && broken.notice).toBe('截断了');
+    expect(broken.type === 'genui-broken' && broken.content).toContain('<div>半截');
+  });
+
+  it('定稿后已闭合的围栏仍是正常组件', () => {
+    const parts = renderAssistantMessage('```genui\n<div>ok</div>\n```', { final: true });
+    expect(parts).toEqual([{ type: 'genui', content: '<div>ok</div>' }]);
+  });
 });
