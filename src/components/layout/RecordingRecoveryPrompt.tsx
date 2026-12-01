@@ -16,10 +16,12 @@ import { RECORDING_MAX_SEC } from '@/lib/audio/recorder';
 import {
   clearRecordingDraft,
   clearRecordingDraftIfSaved,
+  claimRecordingDraft,
   draftRecordExists,
   hasRecordingDraft,
   linkRecordingDraftRecord,
   loadRecordingDraft,
+  releaseRecordingDraftClaim,
   type RecordingDraft,
 } from '@/lib/audio/recordingDraft';
 import { maybeAutoBackup } from '@/lib/backup/local';
@@ -43,6 +45,11 @@ function scanDraft(): Promise<RecordingDraft | null> {
       }
       if (await draftRecordExists(draft.meta)) {
         await clearRecordingDraft();
+        return null;
+      }
+      // 已被认领（恢复进行中 / 恢复后未清理完）：不再重复提示，
+      // 否则用户可能在同一份音频上恢复出多条记录
+      if (draft.meta.claim && Date.now() - draft.meta.claim.at < 10 * 60 * 1000) {
         return null;
       }
       return draft;
@@ -95,8 +102,17 @@ export function RecordingRecoveryPrompt() {
   const restore = async () => {
     if (restoring) return;
     setRestoring(true);
+    const { meta, audio } = draft;
+    // 先认领草稿：analyzeAudioFile 可能耗时数秒，这期间如果应用被关闭 / 刷新，
+    // 草稿仍是「未认领」状态，下次启动会再提示一次 —— 恢复两次就会多出
+    // 两条几乎一样的记录。
+    const claim = await claimRecordingDraft(meta.id);
+    if (!claim) {
+      setRestoring(false);
+      toast.info(t('recover.alreadyClaimed'));
+      return;
+    }
     try {
-      const { meta, audio } = draft;
       const file = new File([audio], `recovered-${meta.id}.${fileExtension(meta.mimeType)}`, {
         type: meta.mimeType || 'audio/webm',
       });
@@ -114,6 +130,7 @@ export function RecordingRecoveryPrompt() {
       const saved = await useHistoryStore.getState().addRecord(record, savedAudio ?? undefined);
       if (!saved) {
         // 写库失败：保留草稿和弹窗，用户可以重试或下次启动再恢复
+        await releaseRecordingDraftClaim(meta.id);
         toast.error(t('recover.failed'));
         return;
       }
@@ -128,7 +145,8 @@ export function RecordingRecoveryPrompt() {
       void maybeAutoBackup('record');
       toast.success(t('recover.restored'));
     } catch (err) {
-      // 草稿保留，用户可以重试或手动放弃
+      // 草稿保留，用户可以重试或手动放弃（释放认领，允许再次尝试）
+      await releaseRecordingDraftClaim(meta.id);
       toast.error(err instanceof Error && 'reason' in err ? t(importErrorKey(err)) : t('recover.failed'));
     } finally {
       setRestoring(false);

@@ -24,6 +24,8 @@ export interface RecordingDraftMeta {
   targetRange: [number, number] | null;
   /** stop() 生成记录后写入；下次启动据此判断是否已经正常保存 */
   recordId?: string;
+  /** 恢复认领标记：防止同一份草稿被恢复成多条记录 */
+  claim?: DraftClaim;
 }
 
 export interface RecordingDraft {
@@ -119,6 +121,48 @@ export async function linkRecordingDraftRecord(recordId: string): Promise<void> 
   const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
   if (!meta) return;
   await idbPutKV(META_KEY, { ...meta, recordId });
+}
+
+/**
+ * 认领草稿：恢复开始时先占住它，避免同一份草稿被恢复两次。
+ *
+ * 恢复流程里最慢的一步是 analyzeAudioFile（解码 + 分析，秒级）。
+ * 在这之前如果应用被关闭 / 刷新，草稿仍是「未被认领」状态，
+ * 下次启动会再次提示恢复 —— 用户点两次就多出两条几乎一样的记录
+ * （这正是历史里出现大量重复记录的原因之一）。
+ *
+ * 认领标记是「时间戳 + 一次性 id」：写进 meta，
+ * 认领后 10 分钟内不会再提示；恢复成功或丢弃时清掉。
+ */
+const CLAIM_TTL_MS = 10 * 60 * 1000;
+
+export interface DraftClaim {
+  /** 认领时间 */
+  at: number;
+  /** 一次性 id：同一份草稿的多次认领彼此不同 */
+  id: string;
+}
+
+/** 尝试认领草稿；已被认领且未过期时返回 null */
+export async function claimRecordingDraft(draftId: string): Promise<DraftClaim | null> {
+  await queue;
+  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
+  if (!meta || meta.id !== draftId) return null;
+  const claim = meta.claim;
+  if (claim && Date.now() - claim.at < CLAIM_TTL_MS) return null;
+  const next: DraftClaim = { at: Date.now(), id: `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}` };
+  await idbPutKV(META_KEY, { ...meta, claim: next });
+  return next;
+}
+
+/** 释放认领（恢复失败或丢弃后，让草稿可以再次被提示） */
+export async function releaseRecordingDraftClaim(draftId: string): Promise<void> {
+  await queue;
+  const meta = await idbGetKV<RecordingDraftMeta>(META_KEY).catch(() => undefined);
+  if (!meta || meta.id !== draftId || !meta.claim) return;
+  const rest: RecordingDraftMeta = { ...meta };
+  delete rest.claim;
+  await idbPutKV(META_KEY, rest);
 }
 
 /**
