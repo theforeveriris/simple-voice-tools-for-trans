@@ -252,13 +252,24 @@ iframe 通过 `postMessage` 提交意图，宿主用 `createAssistantAction` 重
 `div` 冒充按钮、标题层级跳跃、组件自己声明 `lang`；命中的问题以提示条展示。
 沙箱基础样式另补了可见焦点、40px 触控区与 `prefers-reduced-motion` 处理。
 
+审查提示是**给开发者看的诊断信息**：只在开发构建或 URL 带 `?debug=1` /
+`?gallery=1` 时显示（见 `src/lib/devMode.ts`）——普通用户看到的是干净的成品，
+挂一条黄色警告看着像出错。
+
 **降级路径**：
 
 - 装载后 5 秒内收不到高度上报 → 卸载 iframe，显示可重试的失败提示；
+- 看门狗只在组件**可见**时计时：离屏块根本没在装载，计时没有意义，
+  还会让「重试」永远处于失败态；
 - 主题切换用 `postMessage` 推送 CSS 变量，不重建文档（组件内部状态不丢）；
 - 组件按视口懒挂载，离开视口即卸载；
 - 未闭合的围栏（模型漏写或被截断）在定稿后降级为正文 + 提示，不再永久转圈；
 - 数字校验只处理非 genui 的正文：组件代码整块抽出成占位符，改完再放回。
+
+**运行授权**：授权绑定到用户点「运行」时的那份内容与档位（`{ html, live }`）。
+内容或档位一变授权立即失效——否则模型改了内容，脚本未经新的确认就又跑了。
+文档内容是**渲染期派生**的（`useMemo`），不放在 state 里：离屏 iframe 重新挂载时
+不会拿到上一份文档（旧文档可能还带着已授权的脚本）。
 
 **开关与降级**：
 
@@ -282,9 +293,9 @@ iframe 通过 `postMessage` 提交意图，宿主用 `createAssistantAction` 重
 | `get_record` | 数据 | 单条记录详细统计 | 需要记录 id |
 | `compare_records` | 数据 | 两条记录指标对比 | 需要两个 id |
 | `search_docs` | 数据 | 检索内置文档 | 只查文档，不查录音 |
-| `get_trends` | 数据 | 均值 / 中位 / 波动 / 斜率 / 命中率 / 与上期或基线对比 | 最近 N 条上限 20 |
+| `get_trends` | 数据 | 均值 / 中位 / 波动 / 斜率 / 命中率 / 与上期或基线对比 | 最近 N 条上限 20；默认排除重复记录 |
 | `search_chats` | 数据 | 跨对话检索「上次说过」 | 排除私密对话 |
-| `get_stats` | 数据 | 一组记录的本地聚合（条数 / 均值 / 中位 / P10–P90 / 靶标 / 时长 / 模式） | 只读；range + mode 取交集 |
+| `get_stats` | 数据 | 一组记录的本地聚合（条数 / 均值 / 中位 / P10–P90 / 靶标 / 时长 / 模式） | 只读；range + mode 取交集；默认排除重复记录 |
 | `get_context` | 数据 | 当前对话 pinned 记录 / 页面 / 基线 / 记忆与隐私状态 | 只读 |
 | `run_command` | 命令 | 执行 stats / context / attach / detach / open | 与用户 / 命令同一能力；录音、删除、新建对话不开放 |
 | `web_search` | 网络 | Tavily BYOK 搜索公开网页 | 默认关闭；Key 存 IDB；私密对话禁用；最多 5 条 |
@@ -302,6 +313,19 @@ iframe 通过 `postMessage` 提交意图，宿主用 `createAssistantAction` 重
 > 主对话没有「直接写记忆」的工具；`save_memory` 只出现在自动 / 手动记忆写作请求里，避免模型在回答中悄悄改记忆。
 >
 > `web_search` 只在 设置 → 大模型 → 联网搜索 开启并配置 Tavily Key 时出现；搜索 query 会发送给 Tavily，结果按不可信资料处理，回答气泡的「本轮上下文」显示来源链接。
+
+### 重复记录
+
+同一份录音被存了两遍（历史上崩溃恢复的竞态导致的，见 `lib/audio/recordingDraft.ts`
+的草稿认领机制）会把均值与斜率算歪——同一段录音算两次，均值被拉向那个值。
+
+`lib/assistantDuplicates.ts` 按「时长 + 关键统计量在容差内一致」判定同一份录音
+（刻意不用「创建时间接近」：同一时间录两次是合法练习）。`get_trends` / `get_stats`
+默认排除重复记录（保留最早的一条），并在结果里说明排除了几条。
+
+这是**默认**而不是禁止：用户明确要求「按全部记录算」时，工具接受
+`includeDuplicates=true`，结果里会说明这次的口径不同。基线若钉在一条重复副本上，
+换算成保留的那条，否则基线值取不到。
 
 ---
 
@@ -416,7 +440,14 @@ iframe 通过 `postMessage` 提交意图，宿主用 `createAssistantAction` 重
 
 主要测试：
 
-`assistantAgent.test.ts`、`assistantTools.test.ts`、`assistantActions.test.ts`、`assistantChoice.test.ts`、`assistantContext.test.ts`、`assistantContent.test.ts`、`assistantCommands.test.ts`、`assistantNumerals.test.ts`、`assistantWidgets.test.ts`、`assistantGenuiScript.test.ts`、`assistantGenuiA11y.test.ts`、`assistantGenuiBridge.test.ts`、`assistantGenuiProtect.test.ts`、`assistantGenuiDiagnostics.test.ts`、`chatSummary.test.ts`、`chatSearch.test.ts`、`memory.test.ts`、`memoryTools.test.ts`、`memoryConsolidate.test.ts`、`llmProfiles.test.ts`、`llmModels.test.ts`、`llmUsage.test.ts`、`llmRequestLog.test.ts`、`safety.test.ts`。
+`assistantAgent.test.ts`、`assistantTools.test.ts`、`assistantActions.test.ts`、`assistantChoice.test.ts`、`assistantContext.test.ts`、`assistantContent.test.ts`、`assistantCommands.test.ts`、`assistantNumerals.test.ts`、`assistantWidgets.test.ts`、`assistantGenuiScript.test.ts`、`assistantGenuiA11y.test.ts`、`assistantGenuiBridge.test.ts`、`assistantGenuiProtect.test.ts`、`assistantGenuiDiagnostics.test.ts`、`assistantDuplicates.test.ts`、`chatSummary.test.ts`、`chatSearch.test.ts`、`memory.test.ts`、`memoryTools.test.ts`、`memoryConsolidate.test.ts`、`llmProfiles.test.ts`、`llmModels.test.ts`、`llmUsage.test.ts`、`llmRequestLog.test.ts`、`safety.test.ts`。
 
 端到端：`e2e/genui.spec.mts`（组件样例库的截图回归与安全边界断言）、
+`e2e/genuiLifecycle.spec.mts`（组件生命周期：授权失效、离屏挂载、档位往返）、
 `e2e/decoy.spec.mts`（伪装空间的沙箱边界）。
+
+开发辅助入口（仅开发构建）：
+
+- `/?gallery=1` 组件样例库：各类 widget 与 genui 的形态，供截图回归；
+- `/?lab=1` 组件生命周期实验室：可自由改组件的 HTML、档位与懒挂载开关，
+  供 e2e 覆盖「样例库里的静态组件测不到」的行为。
