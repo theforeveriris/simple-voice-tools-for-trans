@@ -16,6 +16,7 @@ import { useStore } from '@/store/useStore';
 import { TriangleAlert } from 'lucide-react';
 import { stripGenUiScripts, neutralizeInfiniteLoops } from './assistantGenuiScript';
 import { auditGenUiA11y, genUiA11yIssueKeys } from './assistantGenuiA11y';
+import { isDevMode } from '@/lib/devMode';
 import { recordGenUiDiagnostics } from './assistantGenuiDiagnostics';
 import {
   GENUI_ACTION_MESSAGE,
@@ -317,7 +318,14 @@ export function GenUiBlock({
     setConsent(null);
   }
   const running = live && consent?.html === html && consent.live === true;
-  const [doc, setDoc] = useState(() => buildGenUiDocument(stripGenUiScripts(html)));
+  // 文档内容是「渲染期派生」的，不放进 state：
+  // 之前存在 state 里，html 变化后要等下一帧才替换——离屏的 iframe 重新挂载时
+  // 会先拿到上一份文档（可能还带着已授权的脚本），旧脚本有机会再跑一次。
+  // 派生值保证「组件渲染出来的文档」永远对应当前内容。
+  const doc = useMemo(
+    () => buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)),
+    [html, running],
+  );
   // 装载阶段：
   // - 'loading'：iframe 已创建，还没收到任何消息
   // - 'ready'：组件脚本已回报就绪（svt-genui-ready）
@@ -327,8 +335,10 @@ export function GenUiBlock({
   const [retryKey, setRetryKey] = useState(0);
   // 外链：iframe 上报 → 宿主确认 → 交给系统浏览器
   const [pendingLink, setPendingLink] = useState<string | null>(null);
-  // 可访问性审查：模型生成的 HTML 可能缺语义标签 / 命名，命中的问题以提示条展示
+  // 可访问性审查：模型生成的 HTML 可能缺语义标签 / 命名，命中的问题以提示条展示。
+  // 这是给开发者看的诊断信息，普通用户不该看到——只在开发构建或 ?debug=1 下显示。
   const a11yNotes = useMemo(() => {
+    if (!isDevMode()) return [];
     const report = auditGenUiA11y(html);
     if (!report.hasIssues) return [];
     return genUiA11yIssueKeys(report.issues).map((key) => t(key));
@@ -400,7 +410,6 @@ export function GenUiBlock({
   useEffect(() => {
     if (!visible) return;
     const id = requestAnimationFrame(() => {
-      setDoc(buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
       setLoadState('loading');
     });
@@ -452,13 +461,17 @@ export function GenUiBlock({
   // - 'loading'：iframe 建好却一直没回报就绪 → 视为失败（脚本崩了 / 没跑）
   // - 'ready'：就绪了却始终不上报高度 → 视为失败（高度脚本被去掉等）
   //
-  // 计时从「组件就绪」之后才收紧：从装载就计时会把「脚本跑很久」或
-  // 「页面切后台导致 rAF 停摆」误判成坏组件。
+  // 两个前提：
+  // 1) 只在 iframe 真正挂载（visible）时计时——离屏块根本没在加载，
+  //    计时没有意义，还会让「重试」永远处于失败态；
+  // 2) 从「组件就绪」之后才收紧——从装载就计时会把「脚本跑很久」或
+  //    「页面切后台导致 rAF 停摆」误判成坏组件。
   useEffect(() => {
+    if (!visible) return;
     if (loadState !== 'loading' && loadState !== 'ready') return;
     const timer = window.setTimeout(() => setLoadState('failed'), LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [loadState, retryKey]);
+  }, [loadState, retryKey, visible]);
 
   if (html.length > MAX_GENUI_CHARS) {
     return (
