@@ -80,6 +80,7 @@ import {
 } from '@/lib/assistantCommands';
 import { loadTavilyKey, subscribeTavilyKey } from '@/lib/webSearch';
 import { renderAssistantMessage } from '@/lib/assistantContent';
+import { protectGenuiBlocks, restoreGenuiBlocks } from '@/lib/assistantGenuiProtect';
 import { GenUiBlock } from '@/lib/assistantGenui';
 import { ContextPanel } from '@/components/ai/ContextPanel';
 import { MemorySavedCard } from '@/components/ai/MemorySavedCard';
@@ -278,19 +279,23 @@ async function repairNumericAnswer(
 ): Promise<string> {
   const invalid = claims.map((claim) => claim.raw).join('、');
   const allowed = formatAllowedNumbers(sources);
+  // genui 围栏整块抽走：组件里的 HTML/CSS/JS 与控件数值不参与改写，
+  // 否则模型重写正文时会把组件代码改坏（标签、属性、数值都会被误改）
+  const protectedBlocks = protectGenuiBlocks(reply);
   const system = [
     '你是数字校验器。只修正回答中没有数据依据的数字，其他文字、Markdown 结构、图表引用（record:// / trend://）和语气保持不变。',
     '能对应到允许值的数字改成正确值；无法对应的数字删除或改成不带数字的表述。',
+    '⟪GENUI0⟫ 这类占位符代表回答里的交互组件代码，必须原样保留，不要展开、改写或删除。',
     '只输出修正后的完整回答，不要解释，不要新增结论。',
   ].join('\n');
   const user = [
     `【没有依据的数字】${invalid}`,
     `【本轮可用数字】${allowed || '（无）'}`,
     '【原回答】',
-    reply,
+    protectedBlocks.text,
   ].join('\n\n');
   const repaired = await llmChat(cfg, system, user, 0, signal, 'assistant');
-  return repaired.trim();
+  return restoreGenuiBlocks(repaired.trim(), protectedBlocks.blocks);
 }
 
 /** 记忆检索路由器：只决定是否需要长期记忆，并给出检索词 */
@@ -1495,11 +1500,17 @@ export function AssistantPage() {
           attachmentText,
           planSummary,
         ];
-        const claims = findUnverifiedClaims(finalReply, sources);
+        // 数字声明只在正文里找：genui 组件里的数值由模型自己写，
+        // 不参与校验，否则组件里的「120 Hz」会被误判成编造
+        const claimScope = protectGenuiBlocks(finalReply).text;
+        const claims = findUnverifiedClaims(claimScope, sources);
         if (claims.length > 0) {
           try {
             const repaired = await repairNumericAnswer(auxCfg ?? cfg, finalReply, claims, sources, controller.signal);
-            const remaining = repaired ? findUnverifiedClaims(repaired, sources) : claims;
+            // 复查同样只看正文（组件代码已被还原，但数值不参与校验）
+            const remaining = repaired
+              ? findUnverifiedClaims(protectGenuiBlocks(repaired).text, sources)
+              : claims;
             if (repaired && remaining.length < claims.length) {
               finalReply = remaining.length === 0
                 ? repaired
