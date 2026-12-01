@@ -5,6 +5,7 @@
  * 不必（也不该）自己再抄一遍——既省 token，也更难编造数字。
  */
 import type { AssistantToolView } from '@/lib/assistantTools';
+import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 
 export function ToolResultView({ view }: { view: AssistantToolView }) {
@@ -59,6 +60,11 @@ export function ToolResultView({ view }: { view: AssistantToolView }) {
           </tbody>
         </table>
       </div>
+      {view.rows.length < view.recordIds.length && (
+        <p className="mt-1.5 text-[10px] text-ink-2">
+          {t('assistant.toolTableMore', { n: view.recordIds.length - view.rows.length })}
+        </p>
+      )}
     </div>
   );
 }

@@ -356,7 +356,9 @@ function queryRecords(args: Record<string, unknown>, ctx: AssistantToolContext):
     view: {
       kind: 'records',
       columns: ['日期', '模式', '时长', 'F0 中位', '靶标命中'],
-      rows: shown.map((r) => [
+      // 只渲染前若干行：聊天气泡里 20 行表格太长，读起来也累；
+      // 完整数据模型那边看得到（工具结果文本里仍有全部条目）。
+      rows: shown.slice(0, 8).map((r) => [
         dateLabel(r.createdAt),
         modeLabel(r.mode),
         `${fmt(r.stats.durationSec, 1)}s`,
