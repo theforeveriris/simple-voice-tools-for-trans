@@ -32,8 +32,6 @@ export interface GenUiA11yReport {
   issues: GenUiA11yIssue[];
 }
 
-const CONTROL_TAGS = ['button', 'a', 'input', 'select', 'textarea'];
-
 /** 从标签里取可读名称：aria-label / title / 文本内容 / alt */
 function hasAccessibleName(attrs: Record<string, string>, innerText: string): boolean {
   if (attrs['aria-label']?.trim()) return true;
@@ -55,27 +53,34 @@ function hasAccessibleName(attrs: Record<string, string>, innerText: string): bo
  * 审查一段组件 HTML 的可访问性。
  *
  * 只做静态检查（不执行脚本、不解析完整 DOM）——够用且没有注入风险。
+ *
+ * 逐标签独立匹配（而不是扫一遍所有标签），避免嵌套结构被前面的
+ * 匹配吃掉：button / a / select / textarea 不能互相嵌套，input 是空元素。
  */
 export function auditGenUiA11y(html: string): GenUiA11yReport {
   const issues = new Set<GenUiA11yIssue>();
 
   // 1) 交互元素缺可读名称
-  const controlRe = /<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>([\s\S]*?)<\/\1>|<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)\/?>/g;
-  let m: RegExpExecArray | null;
-  while ((m = controlRe.exec(html)) !== null) {
-    const tag = (m[1] ?? m[4] ?? '').toLowerCase();
-    const attrText = (m[2] ?? m[5] ?? '') as string;
-    const inner = (m[3] ?? '') as string;
-    if (!CONTROL_TAGS.includes(tag)) continue;
-    const attrs: Record<string, string> = {};
-    const attrRe = /([a-zA-Z-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
-    let a: RegExpExecArray | null;
-    while ((a = attrRe.exec(attrText)) !== null) {
-      attrs[a[1].toLowerCase()] = a[3] ?? a[4] ?? a[5] ?? '';
-    }
-    const text = inner.replace(/<[^>]*>/g, '');
-    if (!hasAccessibleName(attrs, text)) {
-      issues.add('unnamed-control');
+  const patterns: { re: RegExp; void: boolean }[] = [
+    { re: /<button\b([^>]*)>([\s\S]*?)<\/button\s*>/gi, void: false },
+    { re: /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi, void: false },
+    { re: /<select\b([^>]*)>([\s\S]*?)<\/select\s*>/gi, void: false },
+    { re: /<textarea\b([^>]*)>([\s\S]*?)<\/textarea\s*>/gi, void: false },
+    { re: /<input\b([^>]*)\/?>/gi, void: true },
+  ];
+  for (const { re, void: isVoid } of patterns) {
+    const matcher = new RegExp(re.source, re.flags);
+    let m: RegExpExecArray | null;
+    while ((m = matcher.exec(html)) !== null) {
+      const attrText = m[1] ?? '';
+      const inner = isVoid ? '' : (m[2] ?? '');
+      const attrs = parseAttrs(attrText);
+      if (attrs['aria-hidden'] === 'true') continue;
+      const text = inner.replace(/<[^>]*>/g, '');
+      if (!hasAccessibleName(attrs, text)) {
+        issues.add('unnamed-control');
+        break;
+      }
     }
   }
 
@@ -95,6 +100,17 @@ export function auditGenUiA11y(html: string): GenUiA11yReport {
   }
 
   return { hasIssues: issues.size > 0, issues: [...issues] };
+}
+
+/** 解析标签属性 */
+function parseAttrs(attrText: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRe = /([a-zA-Z-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  let a: RegExpExecArray | null;
+  while ((a = attrRe.exec(attrText)) !== null) {
+    attrs[a[1].toLowerCase()] = a[3] ?? a[4] ?? a[5] ?? '';
+  }
+  return attrs;
 }
 
 /** 审查结果 → 面向用户的说明文案键（i18n） */

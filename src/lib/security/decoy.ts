@@ -6,6 +6,7 @@
  */
 
 import { localeTag, t } from '@/i18n';
+import { neutralizeInfiniteLoops } from '@/lib/assistantGenuiScript';
 import type { DecoyAppearance, DecoyCode, DecoyTemplate } from './types';
 
 /** 默认外观（未配置时用于渲染与编辑器占位） */
@@ -86,7 +87,8 @@ export function normalizeDecoyLook(value: unknown): DecoyAppearance | null {
  */
 export function buildDecoyDocument(code: DecoyCode, themeVars = ''): string {
   const css = code.css.replace(/<\/style/gi, '<\\/style');
-  const js = code.js.replace(/<\/script/gi, '<\\/script');
+  // 死循环清理：iframe 与父页面共享事件循环，while(true){} 会让整个应用失去响应
+  const js = neutralizeInfiniteLoops(code.js.replace(/<\/script/gi, '<\\/script'));
   const lang = localeTag().replace(/"/g, '');
   return [
     '<!doctype html>',

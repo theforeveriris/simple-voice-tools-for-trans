@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import { useStore } from '@/store/useStore';
 import { TriangleAlert } from 'lucide-react';
-import { stripGenUiScripts } from './assistantGenuiScript';
+import { stripGenUiScripts, neutralizeInfiniteLoops } from './assistantGenuiScript';
 import { auditGenUiA11y, genUiA11yIssueKeys } from './assistantGenuiA11y';
 import { recordGenUiDiagnostics } from './assistantGenuiDiagnostics';
 import {
@@ -249,6 +249,23 @@ const THEME_SYNC_SCRIPT = `
 })();
 `;
 
+/**
+ * 把用户 HTML 里的 <script> 内容过一遍死循环清理。
+ *
+ * iframe 与父页面共享事件循环：组件里的 while(true){} 会让父层的
+ * 看门狗定时器也停摆，整个浏览器失去响应。注入前把明显的无限循环
+ * 改成有界循环（上限 1000 次），行为上仍是「跑一会儿就退出」。
+ */
+function sanitizeLiveScripts(html: string): string {
+  return html.replace(
+    /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi,
+    (whole, attrs: string, body: string) => {
+      if (!body.trim()) return whole;
+      return `<script${attrs}>${neutralizeInfiniteLoops(body)}</script>`;
+    },
+  );
+}
+
 function buildGenUiDocument(html: string): string {
   // 让 iframe 内的原生控件（range / checkbox / select / 滚动条）跟随应用深浅模式
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -264,7 +281,6 @@ function buildGenUiDocument(html: string): string {
     "base-uri 'none'",
     "frame-src 'none'",
     "object-src 'none'",
-    "navigate-to 'none'",
   ].join('; ');
   return `<!doctype html><html><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${csp}">`
@@ -365,7 +381,7 @@ export function GenUiBlock({
   useEffect(() => {
     if (!visible) return;
     const id = requestAnimationFrame(() => {
-      setDoc(buildGenUiDocument(running ? html : stripGenUiScripts(html)));
+      setDoc(buildGenUiDocument(running ? sanitizeLiveScripts(html) : stripGenUiScripts(html)));
       setHeight(INITIAL_HEIGHT);
       setLoadState('pending');
     });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripGenUiScripts } from './assistantGenuiScript';
+import { stripGenUiScripts, neutralizeInfiniteLoops } from './assistantGenuiScript';
 
 describe('stripGenUiScripts', () => {
   it('剥掉 script 块', () => {
@@ -27,5 +27,39 @@ describe('stripGenUiScripts', () => {
     const out = stripGenUiScripts(html);
     expect(out).toContain('type="range"');
     expect(out).toContain('value="3"');
+  });
+});
+
+describe('neutralizeInfiniteLoops', () => {
+  it('把 while(true) 改成有界循环', () => {
+    const out = neutralizeInfiniteLoops('while (true) { doIt(); }');
+    expect(out).not.toContain('while (true)');
+    expect(out).toContain('__svtLoop < 1000');
+  });
+
+  it('紧凑写法也能处理', () => {
+    const out = neutralizeInfiniteLoops('while(true){x()}');
+    expect(out).not.toContain('while(true)');
+    expect(out).toContain('__svtLoop < 1000');
+  });
+
+  it('for(;;) 改成有界循环', () => {
+    const out = neutralizeInfiniteLoops('for (;;) { x(); }');
+    expect(out).not.toContain('for (;;)');
+    expect(out).toContain('__svtLoop < 1000');
+  });
+
+  it('不影响正常循环', () => {
+    const js = 'for (let i = 0; i < 10; i++) { x(i); }';
+    expect(neutralizeInfiniteLoops(js)).toBe(js);
+  });
+
+  it('不影响普通 while 条件', () => {
+    const js = 'while (i < 10) { x(); i++; }';
+    expect(neutralizeInfiniteLoops(js)).toBe(js);
+  });
+
+  it('空脚本原样返回', () => {
+    expect(neutralizeInfiniteLoops('')).toBe('');
   });
 });
