@@ -59,7 +59,7 @@ import {
 } from '@/lib/assistantChoice';
 import { ChoiceCard } from '@/components/ai/ChoiceCard';
 import { ChoiceSetCard } from '@/components/ai/ChoiceSetCard';
-import { useActiveLlmConfig, DEFAULT_CONTEXT_TOKENS } from '@/lib/llmProfiles';
+import { activeLlmConfigFrom, useLlmProfiles, DEFAULT_CONTEXT_TOKENS } from '@/lib/llmProfiles';
 import { downloadBlob } from '@/lib/file';
 import {
   addMessage, createChat, deleteChat, getChat, patchMessageContext, renameChat, saveAssistantDraft, setChatMemoryOff, setChatPrivacy, setChatSummary, setMessages,
@@ -822,14 +822,16 @@ export function AssistantPage() {
   const settings = useStore((s) => s.settings);
   const aiWorkspace = settings.navStyle === 'ai';
   const classicNav = settings.navStyle === 'classic';
-  const activeProfileId = useStore((s) => s.settings.llmActiveProfileId);
+  const activeProfileId = settings.llmActiveProfileId;
+  const updateSettings = useStore((s) => s.updateSettings);
   const setTab = useStore((s) => s.setTab);
   const lastTab = useStore((s) => s.lastTab);
   const setCurrentAnalysis = useStore((s) => s.setCurrentAnalysis);
-  const cfg = useActiveLlmConfig(activeProfileId);
+  const profiles = useLlmProfiles();
+  const cfg = profiles && activeLlmConfigFrom(profiles, activeProfileId);
   const auxProfileId = settings.llmAuxProfileId;
-  const auxCfgRaw = useActiveLlmConfig(auxProfileId ?? activeProfileId);
-  const auxCfg = auxProfileId && auxProfileId !== activeProfileId ? auxCfgRaw : null;
+  const auxCfg = profiles && auxProfileId && auxProfileId !== activeProfileId
+    ? activeLlmConfigFrom(profiles, auxProfileId) : null;
   const chats = useChats();
   /** null = 尚未开始对话（发送第一条时创建） */
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -2556,7 +2558,34 @@ export function AssistantPage() {
             <ArrowLeft size={18} />
           </button>
         ) : null}
-        <p className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{t('assistant.title')}</p>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-semibold text-ink">{t('assistant.title')}</p>
+          {profiles && profiles.length > 0 && (
+            <label className="relative flex w-fit min-w-10 max-w-full items-center gap-1 rounded text-xs text-accent focus-within:ring-2 focus-within:ring-accent">
+              <span className="truncate">{(cfg && profiles.find(p => p.id === activeProfileId)?.name) || t('settings.llmProfiles')}</span>
+              <ChevronDown size={13} className="shrink-0" />
+              <select
+                aria-label={t('settings.llmProfiles')}
+                className="absolute inset-x-0 bottom-0 h-10 w-full cursor-pointer opacity-0 disabled:cursor-wait"
+                disabled={busy}
+                value={cfg ? activeProfileId : ''}
+                onChange={event => {
+                  const profile = profiles.find(p => p.id === event.target.value);
+                  if (busy || !profile || profile.id === activeProfileId) return;
+                  updateSettings({ llmActiveProfileId: profile.id });
+                  toast.success(t('toast.llmProfileApplied', { name: profile.name }));
+                }}
+              >
+                {!cfg && <option value="" disabled>{t('settings.llmProfiles')}</option>}
+                {profiles.map(p => (
+                  <option key={p.id} value={p.id} disabled={!activeLlmConfigFrom([p], p.id)}>
+                    {p.name} · {p.modelId}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
         {privateNow && (
           <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-medium text-accent">
             {t('assistant.privateBadge')}

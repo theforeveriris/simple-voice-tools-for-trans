@@ -56,6 +56,28 @@ test('窄屏悬浮胶囊可进入 AI，键盘收放后助手随可视区域恢�
   await expect(shell).toHaveCSS('bottom', '0px');
 });
 
+test('助手顶栏切换活动档案，保留输入草稿并持久化选择', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 360, height: 760 });
+  await waitApp(page);
+  const ids = await page.evaluate(async () => {
+    const moduleUrl = '/src/lib/llmProfiles.ts';
+    const { profilesReady, addProfile } = await import(moduleUrl);
+    await profilesReady();
+    const config = { baseUrl: 'https://example.invalid', apiKey: 'test', modelId: 'model-a' };
+    return [addProfile('Alpha', config), addProfile('Beta', { ...config, modelId: 'model-b' })];
+  });
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  const picker = page.getByRole('combobox', { name: 'API profiles' });
+  await picker.selectOption(ids[0]);
+  const draft = page.locator('textarea').first();
+  await draft.fill('draft');
+  await picker.selectOption(ids[1]);
+  await expect(draft).toHaveValue('draft');
+  await expect(picker).toHaveValue(ids[1]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('svt:settings:v1')!).state.settings.llmActiveProfileId)).toBe(ids[1]);
+});
+
 test('demo 模式：无麦克风也可浏览分析与历史', async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem('svt:onboarded', '1'));
   await page.goto('/?demo=1');
