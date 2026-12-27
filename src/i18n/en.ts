@@ -948,6 +948,7 @@ export const en = {
   'settings.autoBackupOn': 'Granted',
   'settings.autoBackupNeedAuth': 'Re-authorization needed',
   'settings.autoBackupUnsupported': 'Not supported in this browser',
+  'settings.androidBackup': 'Automatic folder backups are unavailable on Android. Export a full backup and choose where to save it before clearing app data or uninstalling.',
   'settings.autoBackupReauth': 'Re-authorize',
   'settings.autoBackupNow': 'Back up now',
   'settings.autoBackupLast': 'Last auto backup {time}',

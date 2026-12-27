@@ -949,6 +949,7 @@ export const ja = {
   'settings.autoBackupOn': '許可済み',
   'settings.autoBackupNeedAuth': '再承認が必要です',
   'settings.autoBackupUnsupported': 'このブラウザでは対応していません',
+  'settings.androidBackup': 'Android 版ではフォルダへの自動バックアップは利用できません。データの消去やアンインストールの前に、完全バックアップをエクスポートして保存先を選んでください。',
   'settings.autoBackupReauth': '再承認',
   'settings.autoBackupNow': '今すぐバックアップ',
   'settings.autoBackupLast': '前回の自動バックアップ {time}',

@@ -949,6 +949,7 @@ export const fr = {
   'settings.autoBackupOn': 'Accordée',
   'settings.autoBackupNeedAuth': 'Nouvelle autorisation requise',
   'settings.autoBackupUnsupported': 'Non pris en charge par ce navigateur',
+  'settings.androidBackup': 'La sauvegarde automatique dans un dossier est indisponible sur Android. Avant de désinstaller l’application ou d’effacer ses données, exportez une sauvegarde complète et choisissez son emplacement.',
   'settings.autoBackupReauth': 'Réautoriser',
   'settings.autoBackupNow': 'Sauvegarder maintenant',
   'settings.autoBackupLast': 'Dernière sauvegarde auto {time}',

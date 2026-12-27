@@ -38,6 +38,7 @@ export function LanSyncSection() {
   /** sdpOut 的二维码载荷（压缩后异步生成；sdp 字段用于判断是否过期） */
   const [qrOut, setQrOut] = useState<{ sdp: string; payload: string } | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [acceptingAnswer, setAcceptingAnswer] = useState(false);
 
   useEffect(() => () => sessionRef.current?.close(), []);
 
@@ -103,12 +104,17 @@ export function LanSyncSection() {
 
   const hostAcceptAnswer = async (text?: string) => {
     const sdp = (text ?? sdpIn).trim();
-    if (!sessionRef.current || !sdp) return;
+    const session = sessionRef.current;
+    if (!session || !sdp || acceptingAnswer) return;
+    // 创建 offer 后就处于 connecting，只有实际提交 answer 时才禁用按钮。
+    setAcceptingAnswer(true);
     try {
-      await sessionRef.current.acceptAnswer(sdp);
-      setStep('connected');
+      await session.acceptAnswer(sdp);
+      if (sessionRef.current === session) setStep('connected');
     } catch {
-      toast.error(t('lanSync.badSdp'));
+      if (sessionRef.current === session) toast.error(t('lanSync.badSdp'));
+    } finally {
+      if (sessionRef.current === session) setAcceptingAnswer(false);
     }
   };
 
@@ -136,6 +142,7 @@ export function LanSyncSection() {
   const reset = () => {
     sessionRef.current?.close();
     sessionRef.current = null;
+    setAcceptingAnswer(false);
     setStep('idle');
     setRole(null);
     setSdpOut('');
@@ -259,13 +266,14 @@ export function LanSyncSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => void hostAcceptAnswer()}
-                  disabled={!sdpIn.trim() || busy}
+                  disabled={!sdpIn.trim() || acceptingAnswer}
                   className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-on-accent transition-transform active:scale-95 disabled:opacity-40"
                 >
                   {t('lanSync.connect')}
                 </button>
                 {canScanQr() && (
                   <button
+                    disabled={acceptingAnswer}
                     onClick={() => setScanning(true)}
                     className="flex items-center gap-1.5 rounded-full border border-black/10 bg-surface-hi px-4 py-1.5 text-xs font-medium text-ink transition-colors hover:border-accent"
                   >

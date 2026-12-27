@@ -949,6 +949,7 @@ export const es = {
   'settings.autoBackupOn': 'Concedido',
   'settings.autoBackupNeedAuth': 'Se requiere volver a autorizar',
   'settings.autoBackupUnsupported': 'No compatible con este navegador',
+  'settings.androidBackup': 'La copia automática en una carpeta no está disponible en Android. Antes de borrar los datos o desinstalar la aplicación, exporta una copia completa y elige dónde guardarla.',
   'settings.autoBackupReauth': 'Volver a autorizar',
   'settings.autoBackupNow': 'Hacer copia ahora',
   'settings.autoBackupLast': 'Última copia automática {time}',

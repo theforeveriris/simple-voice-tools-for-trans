@@ -29,7 +29,7 @@
 > [网页演示](https://theforeveriris.github.io/simple-voice-tools-for-trans/?demo=1)
 > （自动载入示例数据；喜欢再随时「安装到主屏幕」）。
 
-[<img src=".github/assets/obtainium-badge.png" alt="Get it on Obtainium" height="56">](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522github.com.theforeveriris.simple-voice-tools-for-trans%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Ftheforeveriris%252Fsimple-voice-tools-for-trans%2522%252C%2522author%2522%253A%2522theforeveriris%2522%252C%2522name%2522%253A%2522simple-voice-tools-for-trans%2522%257D)
+[<img src=".github/assets/obtainium-badge.png" alt="Get it on Obtainium" height="56">](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522com.theforeveriris.simplevoicetool%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Ftheforeveriris%252Fsimple-voice-tools-for-trans%2522%252C%2522author%2522%253A%2522theforeveriris%2522%252C%2522name%2522%253A%2522simple-voice-tools-for-trans%2522%257D)
 
 - **安卓 APK**：从 [GitHub Releases](https://github.com/theforeveriris/simple-voice-tools-for-trans/releases/latest)
   下载最新的 `SimpleVoiceToolForTrans-v*-release.apk` 直接安装（正式签名，含应用内更新提示）

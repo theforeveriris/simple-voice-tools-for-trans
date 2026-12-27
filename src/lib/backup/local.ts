@@ -17,6 +17,7 @@ import {
   isLocalBackupEncryptionEnabled,
 } from '@/lib/backup/crypto';
 import { t } from '@/i18n';
+import { isNative } from '@/lib/platform';
 
 const HANDLE_KEY = 'autoBackup:handle';
 const LAST_KEY = 'autoBackup:lastTs';
@@ -45,7 +46,7 @@ export interface AutoBackupState {
 
 /** 是否支持 File System Access API（仅 Chromium 系） */
 export function isAutoBackupSupported(): boolean {
-  return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+  return !isNative && typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 }
 
 /** 打开目录选择器（需用户手势），成功后持久化句柄 */

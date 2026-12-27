@@ -948,6 +948,7 @@ export const zhTW = {
   'settings.autoBackupOn': '已授權',
   'settings.autoBackupNeedAuth': '需要重新授權',
   'settings.autoBackupUnsupported': '目前瀏覽器不支援',
+  'settings.androidBackup': 'Android 版暫不支援自動備份到資料夾。清除應用程式資料或解除安裝前，請匯出完整備份並選擇儲存位置。',
   'settings.autoBackupReauth': '重新授權',
   'settings.autoBackupNow': '立即備份',
   'settings.autoBackupLast': '上次自動備份 {time}',

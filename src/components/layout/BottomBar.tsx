@@ -46,11 +46,7 @@ const TAB_ICONS: Record<ViewType, ElementType> = {
   settings: Settings2,
 };
 
-/**
- * 悬浮胶囊保留原样：4 个页签 + 录音球，不显示 AI 页签。
- * AI 只出现在经典底栏（5 个纯导航页签）。
- */
-const TABS = NAV.filter((id) => id !== 'assistant').map((id) => ({
+const TABS = NAV.map((id) => ({
   id,
   labelKey: navLabelKey[id],
   icon: TAB_ICONS[id],
@@ -385,7 +381,7 @@ const Dock = memo(function Dock({
         layout
         onClick={() => setTab(tab.id)}
         whileTap={{ scale: 0.9 }}
-        className="relative flex items-center rounded-2xl px-3.5 py-2.5"
+        className="relative flex items-center rounded-2xl px-[clamp(9px,calc(10vw-21px),14px)] py-2.5"
         aria-label={label}
       >
         {/* 选中胶囊（跨页签平滑滑动） */}
@@ -419,7 +415,7 @@ const Dock = memo(function Dock({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={MOTION.fast}
-            className="relative z-10 whitespace-nowrap pl-[7px] text-sm font-medium text-on-accent-soft"
+            className="relative z-10 max-w-[max(48px,calc(100vw-285px))] truncate pl-[7px] text-sm font-medium text-on-accent-soft"
           >
             {label}
           </motion.span>
@@ -456,7 +452,7 @@ const Dock = memo(function Dock({
           {isTest && ballDocked && <RecordBall docked onLongPress={onLongPress} />}
         </motion.div>
 
-        {/* 右组：历史 / 设置 */}
+        {/* 右组：历史 / 助手 / 设置 */}
         <div className="flex items-center gap-0.5">{TABS.slice(2).map(renderTab)}</div>
       </motion.nav>
 

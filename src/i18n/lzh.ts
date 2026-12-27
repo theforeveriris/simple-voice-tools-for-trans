@@ -949,6 +949,7 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'settings.autoBackupOn': '已授',
   'settings.autoBackupNeedAuth': '須再授',
   'settings.autoBackupUnsupported': '當前瀏覽器弗能',
+  'settings.androidBackup': 'Android 版暫未能自動備份至目錄。清除資料或移除此程式前，請匯出全備份，擇地存之。',
   'settings.autoBackupReauth': '再授',
   'settings.autoBackupNow': '即備',
   'settings.autoBackupLast': '前次自備 {time}',

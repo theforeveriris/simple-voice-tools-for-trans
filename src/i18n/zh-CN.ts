@@ -950,6 +950,7 @@ export const zhCN = {
   'settings.autoBackupOn': '已授权',
   'settings.autoBackupNeedAuth': '需要重新授权',
   'settings.autoBackupUnsupported': '当前浏览器不支持',
+  'settings.androidBackup': 'Android 版暂不支持自动备份到文件夹。清除应用数据或卸载前，请导出完整备份并选择保存位置。',
   'settings.autoBackupReauth': '重新授权',
   'settings.autoBackupNow': '立即备份',
   'settings.autoBackupLast': '上次自动备份 {time}',

@@ -1015,7 +1015,7 @@ export function AssistantPage() {
 
   // 手机软键盘：visual viewport 会向上平移（offsetTop > 0），
   // 固定外壳如果仍贴在布局视口 top:0，顶栏就会被推出可视区域。
-  // 始终跟随 offsetTop，只改 top，底栏让位仍交给 CSS。
+  // 同时避开键盘遮挡的底部；原生壳已缩小布局视口时差值为零。
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -1024,15 +1024,21 @@ export function AssistantPage() {
       if (!el) return;
       const offset = Math.max(0, vv.offsetTop);
       el.style.top = offset > 0 ? `${offset}px` : '';
+      const covered = Math.max(0, window.innerHeight - vv.height - offset);
+      el.style.bottom = covered > 1 && vv.scale === 1
+        ? classicNav ? `max(${covered}px, calc(4.25rem + env(safe-area-inset-bottom)))` : `${covered}px`
+        : '';
     };
     sync();
     vv.addEventListener('resize', sync);
     vv.addEventListener('scroll', sync);
+    window.addEventListener('resize', sync);
     return () => {
       vv.removeEventListener('resize', sync);
       vv.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
     };
-  }, []);
+  }, [classicNav]);
 
   /**
    * 回答完成后让 AI 自己判断这轮是否值得存入长期记忆；有则智能入库。
@@ -2760,7 +2766,7 @@ export function AssistantPage() {
   }
 
   return (
-    <div className={shellClass}>
+    <div ref={shellRef} className={shellClass}>
       {topBar}
       <PlanStrip />
 

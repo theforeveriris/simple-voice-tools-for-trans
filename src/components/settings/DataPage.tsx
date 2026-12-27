@@ -24,6 +24,7 @@ import { downloadBlob } from '@/lib/file';
 import { RestorePreviewDialog } from './RestorePreviewDialog';
 import { buildRestorePreview, type RestorePreview } from './restorePreview';
 import { BackupVerifyDialog } from './BackupVerifyDialog';
+import { isNative } from '@/lib/platform';
 import { FilePassphraseDialog } from './FilePassphraseDialog';
 import {
   getLastBackupVerify, inspectBackupFile,
@@ -466,6 +467,7 @@ export function DataPage({
         }));
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       console.error(err);
       toast.error(t('toast.zipFail'));
     } finally {
@@ -600,7 +602,7 @@ export function DataPage({
 
           {/* 本地自动备份（File System Access API，自实验性功能移入） */}
           {!autoBackup?.supported ? (
-            <SettingRow label={t('settings.autoBackup')} desc={t('settings.autoBackupUnsupported')} />
+            <SettingRow label={t('settings.autoBackup')} desc={t(isNative ? 'settings.androidBackup' : 'settings.autoBackupUnsupported')} />
           ) : (
             <>
               <SettingRow

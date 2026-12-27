@@ -15,6 +15,47 @@ async function waitApp(page: import('@playwright/test').Page) {
   await expect(page.getByRole('button', { name: /record|錄音|录音/i }).first()).toBeVisible({ timeout: 15_000 });
 }
 
+test('首次启动：语言页进入主题页并完成引导，重启后保留完成状态', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const wizard = page.locator('.onboarding');
+  const next = wizard.getByRole('button', { name: 'Next' });
+  await wizard.getByText('Feminization (MtF)').click();
+  await next.click();
+  await wizard.getByText('Adult', { exact: true }).click();
+  await next.click();
+  await expect(wizard.getByText('Pick a language')).toBeVisible();
+  await next.click();
+  await expect(wizard.getByText('Pick a theme')).toBeVisible();
+  await wizard.getByRole('button', { name: 'Get started' }).click();
+  await expect(wizard).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /record/i }).first()).toBeVisible();
+  await expect(wizard).toHaveCount(0);
+});
+
+test('窄屏悬浮胶囊可进入 AI，键盘收放后助手随可视区域恢复', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await waitApp(page);
+  const ai = page.getByRole('button', { name: 'AI', exact: true });
+  await expect(ai).toBeInViewport({ ratio: 1 });
+  await ai.click();
+  const title = page.getByText('AI Assistant', { exact: true }).first();
+  await expect(title).toBeVisible();
+  const shell = title.locator('xpath=ancestor::div[contains(@class,"fixed")][1]');
+  const resize = (height: number) => page.evaluate(h => {
+    const vv = window.visualViewport!;
+    Object.defineProperty(vv, 'height', { configurable: true, value: h });
+    vv.dispatchEvent(new Event('resize'));
+  }, height);
+  await resize(420);
+  await expect(shell).toHaveCSS('bottom', '300px');
+  await resize(720);
+  await expect(shell).toHaveCSS('bottom', '0px');
+});
+
 test('demo 模式：无麦克风也可浏览分析与历史', async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem('svt:onboarded', '1'));
   await page.goto('/?demo=1');
