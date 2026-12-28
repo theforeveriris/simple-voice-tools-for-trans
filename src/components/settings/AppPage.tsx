@@ -21,7 +21,7 @@ import {
 import { checkNativeAppUpdate, openApkDownload, type NativeUpdateInfo } from '@/lib/appUpdate';
 import { t, getLocale, localeTag } from '@/i18n';
 import { useI18n } from '@/i18n/hook';
-import { isNative } from '@/lib/platform';
+import { isNative, isTauri } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 import type { AppSettings, ViewType } from '@/types';
 import { MeowGame } from '@/components/egg/MeowGame';
@@ -153,7 +153,9 @@ export function AppPage({
 
   /** 分享应用：Web Share API，不支持时回退复制链接 */
   const onShare = async () => {
-    const url = window.location.origin + window.location.pathname;
+    const url = isNative || isTauri || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)
+      ? 'https://theforeveriris.github.io/simple-voice-tools-for-trans/'
+      : window.location.origin + window.location.pathname;
     const payload = { title: t('settings.shareAppText'), url };
     if (typeof navigator.share === 'function') {
       try {

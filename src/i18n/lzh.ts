@@ -1508,6 +1508,13 @@ export const lzh: Partial<Record<import('./zh-CN').DictKey, string>> = {
   'analysis.envGain': '增',
 
   'lanSync.title': '局域之同步',
+  'lanSync.awaitAnswer': '待貼答文',
+  'lanSync.connecting': '正連彼機…',
+  'lanSync.waiting': '已連，待彼定向',
+  'lanSync.choose': '已連，請定此機收發之向',
+  'lanSync.send': '惟發',
+  'lanSync.receive': '惟收',
+  'lanSync.both': '互通',
   'lanSync.recent': '近用之器',
   'lanSync.recentHost': '邀 {name}',
   'lanSync.recentHint': '點器名以速邀（仍須與彼易信一次）',

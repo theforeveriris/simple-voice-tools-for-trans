@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react';
 import { recorder } from '@/lib/audio/recorder';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
+import { chartPalette } from './chartShared';
 
 /** 显示的频率上限（Hz）：人声谐波与 F1/F2 集中在此以下 */
 const MAX_HZ = 4000;
@@ -17,29 +18,6 @@ const MAX_HZ = 4000;
 const FFT_SIZE = 4096;
 /** 频谱平滑系数：新帧权重（越大越跟手，越小越稳） */
 const SMOOTH = 0.35;
-
-interface Palette {
-  accent: string;
-  accent2: string;
-  grid: string;
-}
-
-/** 主题色板缓存（app:themechange 时失效，与 chartPainters 同一机制） */
-let palette: Palette | null = null;
-function getPalette(): Palette {
-  if (palette) return palette;
-  const s = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
-  palette = {
-    accent: v('--c-accent', '#5B5BD6'),
-    accent2: v('--c-accent2', '#8B5BD6'),
-    grid: v('--c-line', '#E5E3EC'),
-  };
-  return palette;
-}
-window.addEventListener('app:themechange', () => {
-  palette = null;
-});
 
 export function LiveSpectrum({ className }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -83,7 +61,7 @@ export function LiveSpectrum({ className }: { className?: string }) {
         smoothRef.current = smooth;
       }
       const showGrid = useStore.getState().settings.showGrid;
-      const colors = getPalette();
+      const colors = chartPalette();
 
       // 网格（横向三等分淡线）
       if (showGrid) {

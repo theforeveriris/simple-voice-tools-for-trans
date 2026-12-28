@@ -1507,6 +1507,13 @@ export const en = {
   'analysis.envGain': 'Gain',
 
   'lanSync.title': 'LAN sync',
+  'lanSync.awaitAnswer': 'Waiting for the answer text',
+  'lanSync.connecting': 'Connecting to the other device…',
+  'lanSync.waiting': 'Connected. Waiting for the other device to confirm the direction.',
+  'lanSync.choose': 'Connected. Confirm the sync direction for this device:',
+  'lanSync.send': 'Send only',
+  'lanSync.receive': 'Receive only',
+  'lanSync.both': 'Sync both ways',
   'lanSync.recent': 'Recent devices',
   'lanSync.recentHost': 'Invite {name}',
   'lanSync.recentHint': 'Tap a device name for a quick invite (one signalling exchange is still required)',

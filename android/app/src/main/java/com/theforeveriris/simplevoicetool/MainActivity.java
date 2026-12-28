@@ -2,7 +2,12 @@ package com.theforeveriris.simplevoicetool;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Build;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -15,7 +20,23 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SystemBarsPlugin.class);
         registerPlugin(AppShortcutPlugin.class);
         registerPlugin(PrivacyLockPlugin.class);
+        registerPlugin(BackupFilePlugin.class);
         super.onCreate(savedInstanceState);
+        // Capacitor 7 的 edge-to-edge 自动边距只处理系统栏和挖孔，随后消费了 IME insets。
+        if (Build.VERSION.SDK_INT >= 35 && getBridge() != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(getBridge().getWebView(), (view, window) -> {
+                Insets inset = window.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+                if (lp.leftMargin != inset.left || lp.topMargin != inset.top
+                    || lp.rightMargin != inset.right || lp.bottomMargin != inset.bottom) {
+                    lp.setMargins(inset.left, inset.top, inset.right, inset.bottom);
+                    view.setLayoutParams(lp);
+                }
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(getBridge().getWebView());
+        }
         // 应用锁的「禁止截屏」必须在首帧前生效；设置由 Web 层写入 SharedPreferences
         if (getSharedPreferences("svt_security", MODE_PRIVATE).getBoolean("secure_screen", false)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

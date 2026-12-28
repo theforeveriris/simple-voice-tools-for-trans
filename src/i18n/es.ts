@@ -1516,6 +1516,13 @@ export const es = {
 
   /* ---------- 局域网点对点同步 ---------- */
   'lanSync.title': 'Sincronización por LAN',
+  'lanSync.awaitAnswer': 'Esperando el texto de respuesta',
+  'lanSync.connecting': 'Conectando con el otro dispositivo…',
+  'lanSync.waiting': 'Conectado. Esperando que el otro dispositivo confirme la dirección.',
+  'lanSync.choose': 'Conectado. Confirma la dirección para este dispositivo:',
+  'lanSync.send': 'Solo enviar',
+  'lanSync.receive': 'Solo recibir',
+  'lanSync.both': 'Ambas direcciones',
   'lanSync.recent': 'Dispositivos recientes',
   'lanSync.recentHost': 'Invitar a {name}',
   'lanSync.recentHint': 'Toca el nombre de un dispositivo para invitarlo rápido (aun así hay que intercambiar un texto de señalización)',

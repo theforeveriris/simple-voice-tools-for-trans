@@ -117,6 +117,8 @@ function buildChatBody(
   stream: boolean,
   temperature: number,
 ) {
+  // 历史消息可能携带本地 context、attachments 等字段，协议层只传对话内容。
+  const messages = turns.map(({ role, content }) => ({ role, content }));
   if (cfg.protocol === 'anthropic') {
     return {
       model: cfg.modelId,
@@ -124,7 +126,7 @@ function buildChatBody(
       temperature,
       stream,
       ...(system ? { system } : {}),
-      messages: turns,
+      messages,
     };
   }
   return {
@@ -134,7 +136,7 @@ function buildChatBody(
     ...(stream ? { stream_options: { include_usage: true } } : {}),
     messages: [
       ...(system ? [{ role: 'system', content: system }] : []),
-      ...turns,
+      ...messages,
     ],
   };
 }

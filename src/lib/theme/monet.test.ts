@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { buildTokens, presetSpec } from './monet';
+import { canvasColor } from './canvasColor';
+
+it('暗色主题的 Canvas 渐变使用可追加透明度的六位颜色', () => {
+  const tokens = buildTokens(35, true, 35, null);
+  const style = { getPropertyValue: (key: string) => tokens[key] ?? '' };
+  for (const name of ['--c-accent', '--c-accent2']) {
+    expect(canvasColor(style, name, 'missing')).toMatch(/^#[\da-f]{6}$/);
+  }
+  expect(canvasColor(style, '--missing', '#112233')).toBe('#112233');
+});
 
 /**
  * 回归：ok() 曾漏掉右括号，运行时写入的 --c-* 全是非法 oklch，

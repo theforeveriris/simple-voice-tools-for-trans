@@ -4,6 +4,8 @@
  * 独立成文件避免「总入口 ← 拆出的 painter」相互引用成环。
  */
 
+import { canvasColor } from '@/lib/theme/canvasColor';
+
 /**
  * 图表调色板（跟随莫奈主题，缓存于主题变更事件）
  */
@@ -20,7 +22,7 @@ let paletteCache: ChartPalette | null = null;
 export function chartPalette(): ChartPalette {
   if (paletteCache) return paletteCache;
   const s = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
+  const v = (name: string, fallback: string) => canvasColor(s, name, fallback);
   paletteCache = {
     accent: v('--c-accent', '#5B5BD6'),
     accent2: v('--c-accent2', '#8B5BD6'),

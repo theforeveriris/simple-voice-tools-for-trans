@@ -6,6 +6,7 @@ import { idbGetAllAudio } from '@/lib/storage/idb';
 import { t } from '@/i18n';
 import { useI18n } from '@/i18n/hook';
 import { fmtBytes } from './rows';
+import { isNative } from '@/lib/platform';
 
 export function StorageUsage() {
   useI18n();
@@ -35,6 +36,7 @@ export function StorageUsage() {
         /* ignore */
       }
       setInfo({ usage, quota, audioBytes, audioCount });
+      if (isNative) return;
       try {
         setPersisted((await navigator.storage?.persisted?.()) ?? null);
       } catch {
@@ -81,12 +83,12 @@ export function StorageUsage() {
           <p className="mt-2 text-[11px] text-ink-2">
             {t('settings.storageAudio', { count: info.audioCount, size: fmtBytes(info.audioBytes) })}
           </p>
-          <div className="mt-2.5 flex items-center justify-between gap-3">
+          {!isNative && <div className="mt-2.5 flex items-center justify-between gap-3">
             <span className="text-[11px] leading-snug text-ink-2">
               {t('settings.storagePersisted')}
               {persisted == null ? t('settings.persistedUnknown') : persisted ? t('settings.persistedOn') : t('settings.persistedOff')}
             </span>
-            {persisted === false && (
+            {persisted === false && typeof navigator.storage?.persist === 'function' && (
               <button
                 onClick={requestPersist}
                 className="shrink-0 text-xs font-medium text-accent transition-opacity hover:opacity-70"
@@ -94,7 +96,7 @@ export function StorageUsage() {
                 {t('settings.requestPersist')}
               </button>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

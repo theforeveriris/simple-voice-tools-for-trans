@@ -1507,6 +1507,13 @@ export const zhTW = {
   'analysis.envGain': '增益',
 
   'lanSync.title': '區域網路同步',
+  'lanSync.awaitAnswer': '等待貼上回應文字',
+  'lanSync.connecting': '正在連線至另一台裝置…',
+  'lanSync.waiting': '已連線，等待對方確認同步方向',
+  'lanSync.choose': '已連線，請確認本機的同步方向',
+  'lanSync.send': '本機只傳送',
+  'lanSync.receive': '本機只接收',
+  'lanSync.both': '雙向同步',
   'lanSync.recent': '最近裝置',
   'lanSync.recentHost': '向 {name} 發起邀請',
   'lanSync.recentHint': '點裝置名快速發起邀請（仍需與對方交換一次信令文字）',

@@ -13,6 +13,16 @@ export const isNative = Capacitor.isNativePlatform();
 /** 是否运行在 Tauri 桌面壳内（Windows WebView2）——与浏览器同为 Web 环境，但无 SW/安装流 */
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+export const BackupFile = registerPlugin<{
+  pickFolder(): Promise<{ cancelled: boolean }>;
+  disconnect(): Promise<void>;
+  folderState(): Promise<{ configured: boolean; granted: boolean; lastTs: number; generation: string }>;
+  createInFolder(options: { filename: string; generation: string }): Promise<void>;
+  create(options: { filename: string }): Promise<{ cancelled: boolean }>;
+  write(options: { data: string }): Promise<void>;
+  finish(options: { success: boolean }): Promise<void>;
+}>('BackupFile');
+
 /* ------------------------------ 原生「分享到」接收 ------------------------------ */
 
 /** 原生侧拷入缓存目录的分享文件 */

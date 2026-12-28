@@ -10,7 +10,8 @@ import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { idbGetKV, idbPutAudio } from '@/lib/storage/idb';
 import { BG_IMAGE_KV, saveBgImage } from '@/lib/theme/bgImage';
 import { useHistoryStore } from '@/store/useHistoryStore';
-import { audioMimeOf, downloadBlob } from '@/lib/file';
+import { audioMimeOf } from '@/lib/file';
+import { saveBackupFile } from '@/lib/backup/saveFile';
 import {
   decryptBackupEnvelope, decryptWithPassphrase, encryptForBackup, isEncryptedBackup,
   isLocalBackupEncryptionEnabled,
@@ -196,12 +197,12 @@ export async function exportFullBackup(
   if (encrypt) {
     const plain = new Uint8Array(await built.blob.arrayBuffer());
     const encrypted = await encryptForBackup(plain);
-    downloadBlob(
+    await saveBackupFile(
       built.filename.replace(/\.zip$/, '.svtz'),
       new Blob([encrypted], { type: 'application/octet-stream' }),
     );
   } else {
-    downloadBlob(built.filename, built.blob);
+    await saveBackupFile(built.filename, built.blob);
   }
   return { records: built.records, audio: built.audio, encrypted: encrypt };
 }

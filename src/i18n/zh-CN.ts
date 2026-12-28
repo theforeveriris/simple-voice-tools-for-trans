@@ -1516,6 +1516,13 @@ export const zhCN = {
 
   /* ---------- 局域网点对点同步 ---------- */
   'lanSync.title': '局域网同步',
+  'lanSync.awaitAnswer': '等待粘贴应答文本',
+  'lanSync.connecting': '正在连接另一台设备…',
+  'lanSync.waiting': '已连接，等待对方确认同步方向',
+  'lanSync.choose': '已连接，请确认本机的同步方向',
+  'lanSync.send': '本机只发送',
+  'lanSync.receive': '本机只接收',
+  'lanSync.both': '双向同步',
   'lanSync.recent': '最近设备',
   'lanSync.recentHost': '向 {name} 发起邀请',
   'lanSync.recentHint': '点设备名快速发起邀请（仍需与对方交换一次信令文本）',

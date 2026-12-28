@@ -1,8 +1,29 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { llmChatStreamMessages } from './llmClient';
 import { parseLlmAdviceResult, buildSystemPrompt, extractDataLines, cachedLlmAdvice, normalizeStopReason } from './llm';
 import { loadLlmResult } from './llmResultStore';
 
 const BASE = '内置分析标准 ## Analysis standard';
+
+it('发送历史消息时只保留协议字段，不向 Groq 发送本地附件或上下文', async () => {
+  const turns = [
+    { role: 'user' as const, content: 'clip analysis', attachments: [{ id: 'local' }] },
+    { role: 'assistant' as const, content: 'plan', context: { private: true } },
+  ];
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] })),
+  );
+  try {
+    await llmChatStreamMessages({ baseUrl: 'https://example.test', apiKey: 'test', modelId: 'test' }, turns, { system: 'coach' });
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body)).messages).toEqual([
+      { role: 'system', content: 'coach' },
+      { role: 'user', content: 'clip analysis' },
+      { role: 'assistant', content: 'plan' },
+    ]);
+  } finally {
+    request.mockRestore();
+  }
+});
 
 describe('buildSystemPrompt', () => {
   it('无定制时返回内置标准', () => {

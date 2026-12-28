@@ -24,6 +24,7 @@ import { downloadBlob } from '@/lib/file';
 import { RestorePreviewDialog } from './RestorePreviewDialog';
 import { buildRestorePreview, type RestorePreview } from './restorePreview';
 import { BackupVerifyDialog } from './BackupVerifyDialog';
+import { BackupFile, isNative } from '@/lib/platform';
 import { FilePassphraseDialog } from './FilePassphraseDialog';
 import {
   getLastBackupVerify, inspectBackupFile,
@@ -466,6 +467,7 @@ export function DataPage({
         }));
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       console.error(err);
       toast.error(t('toast.zipFail'));
     } finally {
@@ -598,8 +600,8 @@ export function DataPage({
             />
           </SettingRow>
 
-          {/* 本地自动备份（File System Access API，自实验性功能移入） */}
-          {!autoBackup?.supported ? (
+          {/* 本地自动备份 */}
+          {!autoBackup ? null : !autoBackup.supported ? (
             <SettingRow label={t('settings.autoBackup')} desc={t('settings.autoBackupUnsupported')} />
           ) : (
             <>
@@ -609,6 +611,14 @@ export function DataPage({
                   <InfoTip label={t('settings.autoBackupFolder')} text={t('settings.autoBackupDesc')} />
                 }
               >
+                {isNative && autoBackup.hasHandle && (
+                  <button
+                    onClick={() => void BackupFile.disconnect().then(refreshAutoBackup).catch(() => toast.error(t('toast.autoBackupFail')))}
+                    className="px-1 py-2 text-xs font-medium text-ink-2"
+                  >
+                    {t('common.disconnect')}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     void pickAutoBackupFolder().then((ok) => {

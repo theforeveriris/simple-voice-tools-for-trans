@@ -1508,6 +1508,13 @@ export const ja = {
   'analysis.envGain': 'ゲイン',
 
   'lanSync.title': 'LAN 同期',
+  'lanSync.awaitAnswer': '応答テキストの貼り付け待ち',
+  'lanSync.connecting': '相手の端末に接続中…',
+  'lanSync.waiting': '接続済み。相手が同期方向を確認するまでお待ちください',
+  'lanSync.choose': '接続済み。この端末の同期方向を確認してください',
+  'lanSync.send': '送信のみ',
+  'lanSync.receive': '受信のみ',
+  'lanSync.both': '双方向同期',
   'lanSync.recent': '最近の機器',
   'lanSync.recentHost': '{name} を招待',
   'lanSync.recentHint': '機器名をタップして素早く招待（シグナリングの交換は 1 回必要）',

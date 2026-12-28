@@ -8,6 +8,7 @@
 
 import { base64FromBytes } from '@/lib/audio/spectrogram';
 import { downloadBlob } from '@/lib/file';
+import { canvasColor } from '@/lib/theme/canvasColor';
 import { t } from '@/i18n';
 import { localeTag } from '@/i18n';
 import {
@@ -37,8 +38,8 @@ function accentColors(): { accent: string; accent2: string } {
   if (typeof document === 'undefined') return { accent: '#5B5BD6', accent2: '#8B5BD6' };
   const s = getComputedStyle(document.documentElement);
   return {
-    accent: s.getPropertyValue('--c-accent').trim() || '#5B5BD6',
-    accent2: s.getPropertyValue('--c-accent2').trim() || '#8B5BD6',
+    accent: canvasColor(s, '--c-accent', '#5B5BD6'),
+    accent2: canvasColor(s, '--c-accent2', '#8B5BD6'),
   };
 }
 

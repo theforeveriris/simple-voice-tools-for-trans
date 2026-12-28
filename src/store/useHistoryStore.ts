@@ -12,7 +12,7 @@ import { MAX_HISTORY } from '@/constants';
 import { t } from '@/i18n';
 import {
   idbGetAllRecords, idbGetRecord, idbPutRecord, idbPutRecords, idbClearRecords,
-  idbGetAudio, idbPutAudio, idbClearAudio,
+  idbGetAudio, idbPutAudio, idbClearAudio, idbInsertMissing, idbRemoveInserted,
   idbGetAllTrash, idbMoveRecordToTrash, idbRestoreTrashBatch, idbPurgeTrash,
   idbDeleteTrash, idbClearTrash, type TrashedRecord,
 } from '@/lib/storage/idb';
@@ -44,6 +44,8 @@ function persist(fn: () => Promise<void>): Promise<boolean> {
 }
 
 interface HistoryState {
+  clearEpoch: number;
+  receiveMissing: (record: AnalysisRecord, audio: Blob | undefined, signal: AbortSignal) => Promise<void>;
   records: AnalysisRecord[];
   /** 回收站（删除后保留 30 天，音频也保留） */
   trash: TrashedRecord<AnalysisRecord>[];
@@ -289,10 +291,24 @@ export const useHistoryStore = create<HistoryState>()((set, get) => ({
     return true;
   },
 
+  clearEpoch: 0,
+  receiveMissing: async (record, audio, signal) => {
+    const { clearEpoch, records, trash } = get();
+    if (records.some(r => r.id === record.id) || trash.some(r => r.id === record.id)) return;
+    const { inserted, addedAudio } = await idbInsertMissing(record, audio, signal);
+    if (!inserted) return;
+    // 清空历史后到达的记录不应复活：撤销刚写入的数据
+    if (get().clearEpoch !== clearEpoch) {
+      await idbRemoveInserted(record.id, addedAudio).catch(() => undefined);
+      return;
+    }
+    get().addRecordToMemory(record, { countAsNew: true });
+  },
+
   clearAll: () => {
     // totalCount 同步归零，否则列表清空后仍显示「已截断，共 N 条」提示
     historyClearing = true;
-    set({ records: [], trash: [], totalCount: 0 });
+    set({ records: [], trash: [], totalCount: 0, clearEpoch: get().clearEpoch + 1 });
     void persist(async () => {
       await idbClearRecords();
       await idbClearAudio();
