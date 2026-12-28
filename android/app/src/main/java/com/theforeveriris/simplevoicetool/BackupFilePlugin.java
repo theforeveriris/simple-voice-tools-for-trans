@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
+import android.database.Cursor;
 import android.provider.DocumentsContract;
 import android.net.Uri;
 import android.util.Base64;
@@ -37,10 +38,50 @@ public class BackupFilePlugin extends Plugin {
 
     private synchronized void recoverInterrupted() {
         for (String key : prefs().getAll().keySet()) {
-            if (!key.startsWith("partial:") || key.equals("partial:" + pending)) continue;
-            Uri uri = Uri.parse(key.substring("partial:".length()));
-            discardPartial(uri);
+            if (key.startsWith("partial:")) {
+                if (key.equals("partial:" + pending)) continue;
+                discardPartial(Uri.parse(key.substring("partial:".length())));
+            } else if (key.startsWith("partialName:")) {
+                recoverNamed(key.substring("partialName:".length()));
+            }
         }
+    }
+
+    /**
+     * 自动备份：文档创建后、URI 记入日志前可能中断，此时目录里会留下一个空文件。
+     * 按名称在备份目录里找回并删除；已完成的那份（当前 document 指向的）保留。
+     */
+    private void recoverNamed(String name) {
+        String key = "partialName:" + name;
+        String tree = prefs().getString(key, null);
+        if (tree == null) return;
+        String known = prefs().getString("document", null);
+        boolean cleaned = true;
+        try {
+            Uri treeUri = Uri.parse(tree);
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+            try (Cursor cursor = getContext().getContentResolver().query(children,
+                    new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID },
+                    null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    do {
+                        String display = cursor.getString(0);
+                        String documentId = cursor.getString(1);
+                        if (!name.equals(display) || documentId == null) continue;
+                        Uri document = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId);
+                        if (document.toString().equals(known)) continue; // 已完成的备份
+                        try {
+                            if (!DocumentsContract.deleteDocument(getContext().getContentResolver(), document)) cleaned = false;
+                        } catch (IOException | RuntimeException unavailable) {
+                            cleaned = false;
+                        }
+                    } while (cursor.moveToNext());
+                }
+            }
+        } catch (RuntimeException unavailable) {
+            return; // 目录暂时不可读：保留日志等下次重试
+        }
+        if (cleaned) prefs().edit().remove(key).commit();
     }
 
     private void discardPartial(Uri uri) {
@@ -73,6 +114,13 @@ public class BackupFilePlugin extends Plugin {
         }
     }
 
+    /** 自动备份：先按名称记下目标目录，进程中断后可据此在目录里找回空文件。 */
+    private void journalNamed(String tree) throws IOException {
+        if (!prefs().edit().putString("partialName:" + pendingName, tree).commit()) {
+            throw new IOException("Cannot track unfinished backup");
+        }
+    }
+
     @PluginMethod
     public synchronized void folderState(PluginCall call) {
         String tree = prefs().getString("tree", null);
@@ -94,8 +142,13 @@ public class BackupFilePlugin extends Plugin {
         String old = prefs().getString("tree", null);
         if (tree != null && tree.equals(old)) return;
         // 不整体 clear：partial: 日志要在换目录后仍能清理未完成的文档
-        prefs().edit().remove("name").remove("document").remove("lastTs").putString("tree", tree)
-            .putLong("generation", prefs().getLong("generation", 0) + 1).apply();
+        SharedPreferences.Editor changed = prefs().edit().remove("name").remove("document").remove("lastTs")
+            .putString("tree", tree).putLong("generation", prefs().getLong("generation", 0) + 1);
+        // 名称日志指向旧目录：旧目录授权即将撤销，日志已无法用于清理
+        for (String key : prefs().getAll().keySet()) {
+            if (key.startsWith("partialName:")) changed.remove(key);
+        }
+        changed.apply();
         if (old != null) {
             try { getContext().getContentResolver().releasePersistableUriPermission(Uri.parse(old), ACCESS); }
             catch (SecurityException ignored) { /* already revoked */ }
@@ -154,12 +207,15 @@ public class BackupFilePlugin extends Plugin {
             return;
         }
         try {
+            // 名称日志必须在创建文档之前写入：进程若在创建后、记录 URI 前中断，
+            // 目录里会留下一个空文件，恢复时靠名称把它找回来。
+            pendingName = name;
+            journalNamed(saved);
             Uri tree = Uri.parse(saved);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             pending = DocumentsContract.createDocument(getContext().getContentResolver(), parent,
                 name.endsWith(".zip") ? "application/zip" : "application/octet-stream", name);
             if (pending == null) throw new IOException("Cannot create backup");
-            pendingName = name;
             journalPending();
             output = getContext().getContentResolver().openOutputStream(pending, "w");
             if (output == null) throw new IOException("Cannot open backup");
@@ -178,15 +234,16 @@ public class BackupFilePlugin extends Plugin {
         String previousDocument = prefs().getString("document", null);
         String previousName = prefs().getString("name", null);
         long previousTs = prefs().getLong("lastTs", 0);
+        String journalName = pendingName;
         Uri remove = null;
         if (!success) {
             discardPartial(pending);
         } else {
             SharedPreferences.Editor completed = prefs().edit().remove("partial:" + pending);
-            if (pendingName != null) {
-                remove = previousDocument != null && pendingName.equals(previousName)
+            if (journalName != null) {
+                remove = previousDocument != null && journalName.equals(previousName)
                     && !previousDocument.equals(pending.toString()) ? Uri.parse(previousDocument) : null;
-                completed.putString("name", pendingName).putString("document", pending.toString())
+                completed.putString("name", journalName).putString("document", pending.toString())
                     .putLong("lastTs", System.currentTimeMillis());
             }
             if (!completed.commit()) {
@@ -196,16 +253,19 @@ public class BackupFilePlugin extends Plugin {
                 discardPartial(pending);
                 pending = null;
                 pendingName = null;
+                if (journalName != null) prefs().edit().remove("partialName:" + journalName).commit();
                 if (remove != null) {
                     try { DocumentsContract.deleteDocument(getContext().getContentResolver(), remove); }
                     catch (IOException | RuntimeException ignored) { /* provider may not support deletion */ }
                 }
                 throw new IllegalStateException("Cannot commit backup");
             }
-            if (pendingName == null) releaseExportGrant(pending);
+            if (journalName == null) releaseExportGrant(pending);
         }
         pending = null;
         pendingName = null;
+        // 名称日志只用于找回中断的空文件：成功或已删除后都不再需要
+        if (journalName != null) prefs().edit().remove("partialName:" + journalName).commit();
         if (remove != null) {
             try { DocumentsContract.deleteDocument(getContext().getContentResolver(), remove); }
             catch (IOException | RuntimeException ignored) { /* provider may not support deletion */ }
