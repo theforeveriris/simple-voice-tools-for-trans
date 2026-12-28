@@ -44,13 +44,15 @@ public class BackupFilePlugin extends Plugin {
     }
 
     private void discardPartial(Uri uri) {
+        boolean deleted = false;
         try {
-            if (!DocumentsContract.deleteDocument(getContext().getContentResolver(), uri)) return;
-        } catch (java.io.FileNotFoundException gone) {
-            // Already removed by the provider.
-        } catch (RuntimeException unavailable) {
-            return; // Keep the journal entry for a later retry.
+            deleted = DocumentsContract.deleteDocument(getContext().getContentResolver(), uri);
+        } catch (java.io.FileNotFoundException unavailable) {
+            // 存储卷不可用或文档已被删除：provider 无法区分，保留日志与授权等下次重试
+        } catch (RuntimeException failed) {
+            // provider 暂时不可用：保留日志与授权等下次重试
         }
+        if (!deleted) return;
         boolean release = prefs().getBoolean("partial:" + uri, false);
         prefs().edit().remove("partial:" + uri).commit();
         if (release) releaseExportGrant(uri);
@@ -171,20 +173,35 @@ public class BackupFilePlugin extends Plugin {
     // Only rotate our own same-day document after its replacement closes successfully.
     private void completePending(boolean success) {
         if (pending == null) return;
-        // Manual exports have no rotation name. Only remove them on failure.
+        // commit 失败前先记住旧元数据：SharedPreferences.commit() 先改内存再返回磁盘结果，
+        // 失败时旧引用与时间戳必须还原，否则会指向已删除的文档并跳过下次备份。
+        String previousDocument = prefs().getString("document", null);
+        String previousName = prefs().getString("name", null);
+        long previousTs = prefs().getLong("lastTs", 0);
         Uri remove = null;
         if (!success) {
             discardPartial(pending);
         } else {
             SharedPreferences.Editor completed = prefs().edit().remove("partial:" + pending);
             if (pendingName != null) {
-                String previous = prefs().getString("document", null);
-                remove = previous != null && pendingName.equals(prefs().getString("name", null))
-                    && !previous.equals(pending.toString()) ? Uri.parse(previous) : null;
+                remove = previousDocument != null && pendingName.equals(previousName)
+                    && !previousDocument.equals(pending.toString()) ? Uri.parse(previousDocument) : null;
                 completed.putString("name", pendingName).putString("document", pending.toString())
                     .putLong("lastTs", System.currentTimeMillis());
             }
-            if (!completed.commit()) throw new IllegalStateException("Cannot commit backup");
+            if (!completed.commit()) {
+                // 还原旧元数据，再按失败处理这份替换文件
+                prefs().edit().putString("document", previousDocument).putString("name", previousName)
+                    .putLong("lastTs", previousTs).commit();
+                discardPartial(pending);
+                pending = null;
+                pendingName = null;
+                if (remove != null) {
+                    try { DocumentsContract.deleteDocument(getContext().getContentResolver(), remove); }
+                    catch (IOException | RuntimeException ignored) { /* provider may not support deletion */ }
+                }
+                throw new IllegalStateException("Cannot commit backup");
+            }
             if (pendingName == null) releaseExportGrant(pending);
         }
         pending = null;

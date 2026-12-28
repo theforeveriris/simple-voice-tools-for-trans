@@ -5,7 +5,7 @@ import type { AnalysisRecord } from '@/types';
 const h = vi.hoisted(() => {
   const records = new Map<string, unknown>();
   const trash = new Map<string, unknown>();
-  return { records, trash, puts: 0, gate: null as null | (() => Promise<void>) };
+  return { records, trash, puts: 0, gate: null as null | (() => Promise<void>), entered: false };
 });
 
 vi.mock('@/lib/storage/idb', () => ({
@@ -37,7 +37,7 @@ vi.mock('@/lib/storage/idb', () => ({
   idbDeleteAudio: async () => {},
   idbClearAudio: async () => {},
   idbInsertMissing: async (record: { id: string }) => {
-    if (h.gate) await h.gate();
+    if (h.gate) { h.entered = true; await h.gate(); }
     if (h.records.has(record.id)) return { inserted: false, addedAudio: false };
     h.records.set(record.id, record);
     return { inserted: true, addedAudio: false };
@@ -63,6 +63,7 @@ beforeEach(() => {
   h.trash.clear();
   h.puts = 0;
   h.gate = null;
+  h.entered = false;
   useHistoryStore.setState({ records: [], trash: [], totalCount: 0, ready: false });
 });
 
@@ -200,15 +201,20 @@ describe('receiveMissing', () => {
   });
 
   it('清空历史后到达的记录被撤销，不复活', async () => {
-    // 同步写入进行中用户清空历史：写入完成后必须回滚
+    // 同步写入进行中用户清空历史：写入完成后必须回滚。
+    // 收的记录 id 必须与已有记录不同，否则重复保护会先返回，走不到回滚逻辑。
     let release = (): void => {};
+    let entered = false;
     h.gate = () => new Promise<void>(resolve => { release = resolve; });
-    useHistoryStore.setState({ records: [rec('a', 2)], totalCount: 1 });
+    useHistoryStore.setState({ records: [rec('b', 3)], totalCount: 1 });
     const pending = useHistoryStore.getState().receiveMissing(rec('a', 2), undefined, new AbortController().signal);
     await Promise.resolve();
+    await Promise.resolve();
+    entered = h.entered;
     useHistoryStore.getState().clearAll();
     release();
     await pending;
+    expect(entered).toBe(true);
     expect(useHistoryStore.getState().records).toHaveLength(0);
     expect(h.records.has('a')).toBe(false);
   });
