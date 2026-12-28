@@ -36,15 +36,17 @@ test('LAN 界面：无效应答提示，粘贴有效应答可连接', async ({ c
   }
 });
 
-for (const direction of ['send', 'receive', 'both'] as const) {
-  test(`LAN ${direction}: 两端确认后再传输，等待音频落库`, async ({ page }) => {
+for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
+  test(`LAN ${scenario}: ${scenario === 'reset' ? '音频写入时重置，不再写记录' : '保留确认期间导入的记录，等待音频落库'}`, async ({ page }) => {
     await page.goto('/src/lib/sync/lanSync.ts');
-    const result = await page.evaluate(async direction => {
+    const result = await page.evaluate(async scenario => {
+      const direction = scenario === 'reset' ? 'send' : scenario;
       const path = '/src/lib/sync/lanSync.ts';
       const { LanSyncSession, validSignal }: typeof import('../src/lib/sync/lanSync') = await import(path);
       const written: string[] = [];
       const done: string[] = [];
       const bytes = new Uint8Array(1500000).fill(42);
+      let imported = false;
       const pair = ['a', 'b'].map(name => {
         let phase = 'idle';
         const session = new LanSyncSession({
@@ -53,10 +55,11 @@ for (const direction of ['send', 'receive', 'both'] as const) {
             phase = p.phase;
             if (phase === 'done') done.push(name);
           },
-          getRecords: async () => [{ id: name }, { id: 'shared' }] as AnalysisRecord[],
+          getRecords: async () => [name, ...(name === 'a' || imported ? ['shared'] : [])].map(id => ({ id })) as AnalysisRecord[],
           getAudio: async () => new Blob([bytes]),
           putRecord: async r => { written.push(`${name}:${r.id}`); },
           putAudio: async (id, blob) => {
+            if (scenario === 'reset') session.close();
             await new Promise(resolve => setTimeout(resolve, 50));
             written.push(`${name}:${id}:${blob.size}:${done.length}`);
           },
@@ -67,7 +70,7 @@ for (const direction of ['send', 'receive', 'both'] as const) {
       const until = async (ready: () => boolean) => {
         const limit = Date.now() + 10000;
         while (!ready()) {
-          if (Date.now() > limit || pair.some(p => p.phase() === 'error')) throw Error(pair.map(p => p.phase()).join('/'));
+          if (Date.now() > limit || (scenario !== 'reset' && pair.some(p => p.phase() === 'error'))) throw Error(pair.map(p => p.phase()).join('/'));
           await new Promise(resolve => setTimeout(resolve, 20));
         }
       };
@@ -79,16 +82,21 @@ for (const direction of ['send', 'receive', 'both'] as const) {
         a.session.choose(direction);
         await until(() => b.phase() === 'choose');
         if (written.length) throw Error('transfer before confirmation');
+        imported = true;
         b.session.choose(direction === 'send' ? 'receive' : direction === 'receive' ? 'send' : 'both');
-        await until(() => done.length === 2);
+        await until(() => scenario === 'reset' ? written.length > 0 : done.length === 2);
         return written.sort();
       } finally {
         pair.forEach(p => p.session.close());
       }
-    }, direction);
+    }, scenario);
+    if (scenario === 'reset') {
+      expect(result).toEqual(['b:a:1500000:0']);
+      return;
+    }
     expect(result).toEqual([
-      ...(direction !== 'send' ? ['a:b', 'a:b:1500000:0'] : []),
-      ...(direction !== 'receive' ? ['b:a', 'b:a:1500000:0'] : []),
+      ...(scenario !== 'send' ? ['a:b', 'a:b:1500000:0'] : []),
+      ...(scenario !== 'receive' ? ['b:a', 'b:a:1500000:0'] : []),
     ]);
   });
 }

@@ -73,7 +73,7 @@ export function RecordingMiniView() {
     if (isRecording) setDismissed(false);
   }
 
-  const visible = isRecording && currentTab !== 'test' && !dismissed;
+  const visible = isRecording && currentTab !== 'test' && currentTab !== 'assistant' && !dismissed;
   return (
     <motion.div
       initial={false}

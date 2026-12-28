@@ -826,6 +826,8 @@ export function AssistantPage() {
   const updateSettings = useStore((s) => s.updateSettings);
   const setTab = useStore((s) => s.setTab);
   const lastTab = useStore((s) => s.lastTab);
+  const isRecording = useStore((s) => s.isRecording);
+  const stopRecording = useStore((s) => s.stopRecording);
   const setCurrentAnalysis = useStore((s) => s.setCurrentAnalysis);
   const profiles = useLlmProfiles();
   const cfg = profiles && activeLlmConfigFrom(profiles, activeProfileId);
@@ -2630,6 +2632,15 @@ export function AssistantPage() {
           <PanelRight size={17} />
         </button>
       </div>
+      {isRecording && (
+        <button
+          onClick={() => void stopRecording()}
+          className="mx-auto mb-1 flex min-h-10 items-center gap-2 rounded-full bg-accent px-4 text-sm font-medium text-on-accent"
+        >
+          <Square size={13} fill="currentColor" aria-hidden />
+          {t('nav.recordStopAria')}
+        </button>
+      )}
     </div>
   );
 

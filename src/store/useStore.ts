@@ -146,7 +146,8 @@ export const useStore = create<AppState>()(
           // 实验性：本地自动备份（选择了文件夹时按天写入，内部自行节流）
           void maybeAutoBackup('record');
           set({ currentAnalysis: record, pendingAutoReplay: get().settings.autoReplay && audio != null });
-          if (get().settings.autoEnterAnalysis) {
+          // 助手的未发送草稿保存在页面内，录音结束时不要卸载页面。
+          if (get().settings.autoEnterAnalysis && get().currentTab !== 'assistant') {
             get().setTab('analysis');
           }
           toast.success(t('toast.recordDone'));

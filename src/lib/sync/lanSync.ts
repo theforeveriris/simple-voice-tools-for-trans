@@ -190,13 +190,21 @@ export class LanSyncSession {
   private start(): void {
     this.setPhase('transferring');
     this.send({ type: 'manifest', ids: this.progress.direction === 'receive' ? [] : [...this.records.keys()] });
-    if (this.legacyManifest) this.request(this.legacyManifest);
+    if (this.legacyManifest) {
+      const ids = this.legacyManifest;
+      this.queue = this.queue.then(() => this.request(ids)).catch(() => this.fail());
+    }
   }
 
-  private request(ids: string[]): void {
+  private async request(ids: string[]): Promise<void> {
     if (this.gotManifest) throw new Error('Duplicate manifest');
     this.gotManifest = true;
-    this.requested = new Set(this.progress.direction === 'send' ? [] : ids.filter(id => !this.records.has(id)));
+    // 等待确认期间可能已导入记录；发送仍使用握手时的快照。
+    if (this.progress.direction !== 'send' && ids.length) {
+      const local = new Set((await this.getRecords()).map(r => r.id));
+      if (!this.dc) return;
+      this.requested = new Set(ids.filter(id => !local.has(id)));
+    }
     this.progress.total = this.requested.size;
     this.send({ type: 'want', ids: [...this.requested] });
     this.setPhase('transferring');
@@ -248,7 +256,7 @@ export class LanSyncSession {
         break;
       }
       case 'manifest': {
-        this.request(msg.ids);
+        await this.request(msg.ids);
         break;
       }
       case 'want': {
@@ -335,7 +343,9 @@ export class LanSyncSession {
         if (blob.size > 0) await this.putAudio(id, blob);
         this.audioRx.delete(id);
       }
+      if (!this.dc) return;
       await this.putRecord(record);
+      if (!this.dc) return;
       this.progress.transferred++;
       this.setPhase('transferring');
     }

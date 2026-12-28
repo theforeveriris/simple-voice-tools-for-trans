@@ -35,10 +35,25 @@ test('首次启动：语言页进入主题页并完成引导，重启后保留�
   await expect(wizard).toHaveCount(0);
 });
 
+async function configureAssistant(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const moduleUrl = '/src/lib/llmProfiles.ts';
+    const { profilesReady, addProfile } = await import(moduleUrl);
+    await profilesReady();
+    const config = { baseUrl: 'https://example.invalid', apiKey: 'test', modelId: 'model-a' };
+    const ids = [addProfile('Alpha', config), addProfile('Beta', { ...config, modelId: 'model-b' })];
+    const storeUrl = '/src/store/useStore.ts';
+    const { useStore } = await import(storeUrl);
+    useStore.getState().updateSettings({ llmActiveProfileId: ids[0] });
+    return ids;
+  });
+}
+
 test('窄屏悬浮胶囊可进入 AI，键盘收放后助手随可视区域恢复', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 320, height: 720 });
   await waitApp(page);
+  await configureAssistant(page);
   const ai = page.getByRole('button', { name: 'AI', exact: true });
   await expect(ai).toBeInViewport({ ratio: 1 });
   await ai.click();
@@ -50,23 +65,37 @@ test('窄屏悬浮胶囊可进入 AI，键盘收放后助手随可视区域恢�
     Object.defineProperty(vv, 'height', { configurable: true, value: h });
     vv.dispatchEvent(new Event('resize'));
   }, height);
+  const composer = shell.locator('textarea').first();
+  await composer.fill('draft');
   await resize(420);
   await expect(shell).toHaveCSS('bottom', '300px');
+  const rect = await composer.boundingBox();
+  expect(rect!.y).toBeGreaterThanOrEqual(0);
+  expect(rect!.y + rect!.height).toBeLessThanOrEqual(420);
   await resize(720);
   await expect(shell).toHaveCSS('bottom', '0px');
+});
+
+test('助手可停止录音，保存后仍保留聊天草稿', async ({ page }) => {
+  test.setTimeout(120_000);
+  await waitApp(page);
+  await configureAssistant(page);
+  await page.getByRole('button', { name: /Start recording/i }).first().click();
+  await expect(page.getByRole('button', { name: 'Stop recording' }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'AI', exact: true }).click();
+  const draft = page.locator('textarea').first();
+  await draft.fill('keep me');
+  await page.waitForTimeout(2500);
+  await page.locator('[data-theme-part="topbar"]').getByRole('button', { name: 'Stop recording' }).click();
+  await expect(page.getByText('Test complete — analysis report ready')).toBeVisible();
+  await expect(draft).toHaveValue('keep me');
 });
 
 test('助手顶栏切换活动档案，保留输入草稿并持久化选择', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 360, height: 760 });
   await waitApp(page);
-  const ids = await page.evaluate(async () => {
-    const moduleUrl = '/src/lib/llmProfiles.ts';
-    const { profilesReady, addProfile } = await import(moduleUrl);
-    await profilesReady();
-    const config = { baseUrl: 'https://example.invalid', apiKey: 'test', modelId: 'model-a' };
-    return [addProfile('Alpha', config), addProfile('Beta', { ...config, modelId: 'model-b' })];
-  });
+  const ids = await configureAssistant(page);
   await page.getByRole('button', { name: 'AI', exact: true }).click();
   const picker = page.getByRole('combobox', { name: 'API profiles' });
   await picker.selectOption(ids[0]);

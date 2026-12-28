@@ -122,8 +122,9 @@ public class BackupFilePlugin extends Plugin {
     // Only rotate our own same-day document after its replacement closes successfully.
     private void completePending(boolean success) {
         if (pending == null) return;
-        Uri remove = pending;
-        if (success) {
+        // Manual exports have no rotation name. Only remove them on failure.
+        Uri remove = success ? null : pending;
+        if (success && pendingName != null) {
             String previous = prefs().getString("document", null);
             remove = previous != null && pendingName.equals(prefs().getString("name", null))
                 && !previous.equals(pending.toString()) ? Uri.parse(previous) : null;
@@ -178,6 +179,8 @@ public class BackupFilePlugin extends Plugin {
             if (uri == null || !"content".equals(uri.getScheme())) throw new IOException("Missing document");
             output = getContext().getContentResolver().openOutputStream(uri, "wt");
             if (output == null) throw new IOException("Cannot open document");
+            pending = uri;
+            pendingName = null;
             response.put("cancelled", false);
             call.resolve(response);
         } catch (IOException | RuntimeException e) {
@@ -214,7 +217,7 @@ public class BackupFilePlugin extends Plugin {
     @Override
     protected synchronized void handleOnDestroy() {
         if (output != null) {
-            try { output.close(); } catch (IOException ignored) { }
+            try { output.close(); } catch (IOException | RuntimeException ignored) { }
             completePending(false);
             output = null;
         }
