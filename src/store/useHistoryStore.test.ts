@@ -201,13 +201,13 @@ describe('receiveMissing', () => {
 
   it('清空历史后到达的记录被撤销，不复活', async () => {
     // 同步写入进行中用户清空历史：写入完成后必须回滚
-    let release: (() => void) | null = null;
+    let release = (): void => {};
     h.gate = () => new Promise<void>(resolve => { release = resolve; });
     useHistoryStore.setState({ records: [rec('a', 2)], totalCount: 1 });
     const pending = useHistoryStore.getState().receiveMissing(rec('a', 2), undefined, new AbortController().signal);
     await Promise.resolve();
     useHistoryStore.getState().clearAll();
-    release?.();
+    release();
     await pending;
     expect(useHistoryStore.getState().records).toHaveLength(0);
     expect(h.records.has('a')).toBe(false);
