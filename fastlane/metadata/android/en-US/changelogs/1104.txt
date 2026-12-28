@@ -1,0 +1,6 @@
+• Android backups: pick a backup folder and keep it authorized across restarts. Exports and automatic backups now report their real outcome, and a failed or interrupted export no longer leaves an empty file behind
+• LAN sync: see the connection stage, the sent and received counts and a progress bar; invalid connection text is reported instead of silently failing. Both devices confirm the direction before anything is transferred
+• LAN sync safety: clearing the history stops the transfer, a record restored during the transfer keeps its local version, and audio that cannot be read fails the transfer instead of being reported as synced
+• AI assistant: switch API profiles from the header, keep the unsent draft while a recording finishes, and stop a recording without leaving the assistant
+• Mobile: the on-screen keyboard no longer covers the chat composer or the input box
+• App sharing now sends the public link instead of a local address
