@@ -101,6 +101,66 @@ export async function idbGetRecord<T>(id: string): Promise<T | undefined> {
   return withStore<T | undefined>(STORE_RECORDS, 'readonly', (s) => s.get(id) as IDBRequest<T | undefined>);
 }
 
+/** LAN 接收：查重和写入同一事务，保留并发恢复的记录、音频及回收站。 */
+export async function idbInsertMissing(
+  record: { id: string },
+  audio: Blob | undefined,
+  signal: AbortSignal,
+): Promise<{ inserted: boolean; addedAudio: boolean }> {
+  const db = await openDb();
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_RECORDS, STORE_AUDIO, STORE_TRASH], 'readwrite');
+    const abort = () => { try { tx.abort(); } catch { /* already committing */ } };
+    signal.addEventListener('abort', abort);
+    let inserted = false;
+    let addedAudio = false;
+    tx.onabort = () => {
+      signal.removeEventListener('abort', abort);
+      reject(tx.error ?? new Error('Sync cancelled'));
+    };
+    tx.oncomplete = () => {
+      signal.removeEventListener('abort', abort);
+      resolve({ inserted, addedAudio });
+    };
+    const records = tx.objectStore(STORE_RECORDS);
+    const blobs = tx.objectStore(STORE_AUDIO);
+    const existing = records.getKey(record.id);
+    const trash = tx.objectStore(STORE_TRASH).getKey(record.id);
+    const existingAudio = blobs.getKey(record.id);
+    // 三个 getKey 各自独立完成，全部就绪后再决定是否写入
+    let pending = 3;
+    const ready = () => {
+      pending -= 1;
+      if (pending > 0) return;
+      if (existing.result !== undefined || trash.result !== undefined) return;
+      records.add(record);
+      inserted = true;
+      if (audio && existingAudio.result === undefined) {
+        blobs.add({ id: record.id, blob: audio });
+        addedAudio = true;
+      }
+    };
+    existing.onsuccess = ready;
+    trash.onsuccess = ready;
+    existingAudio.onsuccess = ready;
+  });
+}
+
+/** 撤销上面刚插入的记录（清空历史后到达的同步数据不应复活）。 */
+export async function idbRemoveInserted(id: string, removeAudio: boolean): Promise<void> {
+  const stores = removeAudio ? [STORE_RECORDS, STORE_AUDIO] : [STORE_RECORDS];
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(stores, 'readwrite');
+    tx.objectStore(STORE_RECORDS).delete(id);
+    if (removeAudio) tx.objectStore(STORE_AUDIO).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+  });
+}
+
 export function idbPutRecord(record: unknown): Promise<void> {
   return withStore(STORE_RECORDS, 'readwrite', (s) => {
     s.put(record);

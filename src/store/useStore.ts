@@ -73,7 +73,10 @@ export const useStore = create<AppState>()(
       isRecording: false,
 
       currentAnalysis: null,
-      setCurrentAnalysis: (record) => set({ currentAnalysis: record, pendingAutoReplay: false }),
+      setCurrentAnalysis: (record) => set((state) => ({
+        currentAnalysis: record,
+        pendingAutoReplay: state.pendingAutoReplay && record != null && record.id === state.currentAnalysis?.id,
+      })),
       assistantHandoff: null,
       setAssistantHandoff: (handoff) => set({ assistantHandoff: handoff }),
       pendingAutoReplay: false,
@@ -148,7 +151,8 @@ export const useStore = create<AppState>()(
           // 助手的未发送草稿保存在页面内，录音结束时不要卸载页面。
           const { settings, currentTab } = get();
           const enterAnalysis = settings.autoEnterAnalysis && currentTab !== 'assistant';
-          set({ currentAnalysis: record, pendingAutoReplay: enterAnalysis && settings.autoReplay && audio != null });
+          const analysisVisible = currentTab === 'analysis' || enterAnalysis;
+          set({ currentAnalysis: record, pendingAutoReplay: analysisVisible && settings.autoReplay && audio != null });
           if (enterAnalysis) {
             get().setTab('analysis');
           }

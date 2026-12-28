@@ -59,7 +59,8 @@ export class LanSyncSession {
   private pc: RTCPeerConnection | null = null;
   private dc: RTCDataChannel | null = null;
   private host = false;
-  private records = new Map<string, AnalysisRecord>();
+  private records = new Set<string>();
+  private cancellation = new AbortController();
   private requested = new Set<string>();
   private incoming = new Map<string, AnalysisRecord>();
   private legacyManifest?: string[];
@@ -73,8 +74,7 @@ export class LanSyncSession {
   private onProgress: (p: SyncProgress) => void;
   private getRecords: () => Promise<AnalysisRecord[]>;
   private getAudio: (id: string) => Promise<Blob | null>;
-  private putRecord: (r: AnalysisRecord) => Promise<void>;
-  private putAudio: (id: string, blob: Blob) => Promise<void>;
+  private receiveMissing: (r: AnalysisRecord, audio: Blob | undefined, signal: AbortSignal) => Promise<void>;
   private deviceName: string;
 
   constructor(opts: {
@@ -82,15 +82,13 @@ export class LanSyncSession {
     onProgress: (p: SyncProgress) => void;
     getRecords: () => Promise<AnalysisRecord[]>;
     getAudio: (id: string) => Promise<Blob | null>;
-    putRecord: (r: AnalysisRecord) => Promise<void>;
-    putAudio: (id: string, blob: Blob) => Promise<void>;
+    receiveMissing: LanSyncSession['receiveMissing'];
   }) {
     this.deviceName = opts.deviceName;
     this.onProgress = opts.onProgress;
     this.getRecords = opts.getRecords;
     this.getAudio = opts.getAudio;
-    this.putRecord = opts.putRecord;
-    this.putAudio = opts.putAudio;
+    this.receiveMissing = opts.receiveMissing;
   }
 
   private setPhase(phase: SyncProgress['phase'], detail?: string): void {
@@ -173,7 +171,8 @@ export class LanSyncSession {
   private async onOpen(): Promise<void> {
     this.setPhase('handshake');
     const records = await this.getRecords();
-    this.records = new Map(records.map(r => [r.id, r]));
+    if (!this.dc) return;
+    this.records = new Set(records.map(r => r.id));
     this.send({ type: 'hello', version: 2, device: this.deviceName, records: records.length });
   }
 
@@ -189,11 +188,14 @@ export class LanSyncSession {
 
   private start(): void {
     this.setPhase('transferring');
-    this.send({ type: 'manifest', ids: this.progress.direction === 'receive' ? [] : [...this.records.keys()] });
-    if (this.legacyManifest) {
-      const ids = this.legacyManifest;
-      this.queue = this.queue.then(() => this.request(ids)).catch(() => this.fail());
-    }
+    this.queue = this.queue.then(async () => {
+      // 握手时的快照可能已过时（期间清空或删除过记录）：发清单前重读一次
+      const records = await this.getRecords();
+      if (!this.dc) return;
+      this.records = new Set(records.map(r => r.id));
+      this.send({ type: 'manifest', ids: this.progress.direction === 'receive' ? [] : [...this.records] });
+      if (this.legacyManifest) await this.request(this.legacyManifest);
+    }).catch(() => this.fail());
   }
 
   private async request(ids: string[]): Promise<void> {
@@ -309,8 +311,10 @@ export class LanSyncSession {
     const drain = async () => {
       while (this.dc && this.dc.bufferedAmount > 1024 * 1024) await new Promise(resolve => setTimeout(resolve, 25));
     };
+    const current = new Map((ids.length ? await this.getRecords() : []).map(r => [r.id, r]));
+    if (ids.some(id => !current.has(id))) throw new Error('History changed');
     for (let i = 0; i < ids.length; i += MAX_RECORDS_PER_FRAME) {
-      const items = ids.slice(i, i + MAX_RECORDS_PER_FRAME).map(id => this.records.get(id)!);
+      const items = ids.slice(i, i + MAX_RECORDS_PER_FRAME).map(id => current.get(id)!);
       await drain();
       this.send({ type: 'records', items });
     }
@@ -333,18 +337,17 @@ export class LanSyncSession {
   }
 
   private async persistIncoming(): Promise<void> {
-    // 先写音频再发布记录，断线后缺失的记录仍能被下一次同步发现。
+    // 元数据与音频一起提交，避免覆盖传输期间恢复的本地数据。
     for (const [id, record] of this.incoming) {
       if (!this.dc) return;
       const slot = this.audioRx.get(id);
+      let blob: Blob | undefined;
       if (slot) {
-        const blob = new Blob(slot.chunks, { type: slot.mime });
+        blob = new Blob(slot.chunks, { type: slot.mime });
         if (blob.size !== slot.bytes) throw new Error('Incomplete audio');
-        if (blob.size > 0) await this.putAudio(id, blob);
         this.audioRx.delete(id);
       }
-      if (!this.dc) return;
-      await this.putRecord(record);
+      await this.receiveMissing(record, blob, this.cancellation.signal);
       if (!this.dc) return;
       this.progress.transferred++;
       this.setPhase('transferring');
@@ -353,6 +356,7 @@ export class LanSyncSession {
   }
 
   close(): void {
+    this.cancellation.abort();
     if (this.dc) this.dc.onclose = this.dc.onerror = this.dc.onmessage = this.dc.onopen = null;
     this.dc?.close();
     this.pc?.close();

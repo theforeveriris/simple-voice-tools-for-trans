@@ -158,7 +158,10 @@ async function writeBackup(silentSkip: boolean): Promise<void> {
     })
     : built.blob;
   const writable = handle ? await (await handle.getFileHandle(filename, { create: true })).createWritable() : null;
-  if (!writable) await BackupFile.createInFolder({ filename });
+  if (!writable) {
+    if (!folder?.generation) throw new Error('Backup destination unavailable');
+    await BackupFile.createInFolder({ filename, generation: folder.generation });
+  }
   // 构建/获取句柄期间设置可能变化：加密开关变了就放弃这次写入，避免把明文落到磁盘
   const finalEncrypted = await isLocalBackupEncryptionEnabled().catch(() => null);
   if (finalEncrypted !== encrypted) {

@@ -30,6 +30,47 @@ public class BackupFilePlugin extends Plugin {
         return getContext().getSharedPreferences("backupFolder", 0);
     }
 
+    @Override
+    public void load() {
+        execute(this::recoverInterrupted);
+    }
+
+    private synchronized void recoverInterrupted() {
+        for (String key : prefs().getAll().keySet()) {
+            if (!key.startsWith("partial:") || key.equals("partial:" + pending)) continue;
+            Uri uri = Uri.parse(key.substring("partial:".length()));
+            discardPartial(uri);
+        }
+    }
+
+    private void discardPartial(Uri uri) {
+        try {
+            if (!DocumentsContract.deleteDocument(getContext().getContentResolver(), uri)) return;
+        } catch (java.io.FileNotFoundException gone) {
+            // Already removed by the provider.
+        } catch (RuntimeException unavailable) {
+            return; // Keep the journal entry for a later retry.
+        }
+        boolean release = prefs().getBoolean("partial:" + uri, false);
+        prefs().edit().remove("partial:" + uri).commit();
+        if (release) releaseExportGrant(uri);
+    }
+
+    private void releaseExportGrant(Uri uri) {
+        try { getContext().getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+        catch (SecurityException ignored) { /* not persisted by this provider */ }
+    }
+
+    private void journalPending() throws IOException {
+        if (!prefs().edit().putBoolean("partial:" + pending, pendingName == null).commit()) {
+            throw new IOException("Cannot track unfinished backup");
+        }
+        if (pendingName == null) {
+            try { getContext().getContentResolver().takePersistableUriPermission(pending, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+            catch (SecurityException ignored) { /* transient grants still allow this export */ }
+        }
+    }
+
     @PluginMethod
     public synchronized void folderState(PluginCall call) {
         String tree = prefs().getString("tree", null);
@@ -42,6 +83,7 @@ public class BackupFilePlugin extends Plugin {
         JSObject state = new JSObject();
         state.put("configured", tree != null);
         state.put("granted", granted);
+        state.put("generation", Long.toString(prefs().getLong("generation", 0)));
         state.put("lastTs", prefs().getLong("lastTs", 0));
         call.resolve(state);
     }
@@ -49,7 +91,9 @@ public class BackupFilePlugin extends Plugin {
     private void changeFolder(String tree) {
         String old = prefs().getString("tree", null);
         if (tree != null && tree.equals(old)) return;
-        prefs().edit().clear().putString("tree", tree).apply();
+        // 不整体 clear：partial: 日志要在换目录后仍能清理未完成的文档
+        prefs().edit().remove("name").remove("document").remove("lastTs").putString("tree", tree)
+            .putLong("generation", prefs().getLong("generation", 0) + 1).apply();
         if (old != null) {
             try { getContext().getContentResolver().releasePersistableUriPermission(Uri.parse(old), ACCESS); }
             catch (SecurityException ignored) { /* already revoked */ }
@@ -99,6 +143,10 @@ public class BackupFilePlugin extends Plugin {
         if (choosing || output != null) { call.reject("Backup already in progress"); return; }
         String name = call.getString("filename", "");
         String saved = prefs().getString("tree", null);
+        if (!Long.toString(prefs().getLong("generation", 0)).equals(call.getString("generation"))) {
+            call.reject("Backup folder changed");
+            return;
+        }
         if (saved == null || !name.matches("voice-backup-[0-9]{8}\\.(zip|svtz)")) {
             call.reject("Invalid backup destination");
             return;
@@ -110,6 +158,7 @@ public class BackupFilePlugin extends Plugin {
                 name.endsWith(".zip") ? "application/zip" : "application/octet-stream", name);
             if (pending == null) throw new IOException("Cannot create backup");
             pendingName = name;
+            journalPending();
             output = getContext().getContentResolver().openOutputStream(pending, "w");
             if (output == null) throw new IOException("Cannot open backup");
             call.resolve();
@@ -123,13 +172,20 @@ public class BackupFilePlugin extends Plugin {
     private void completePending(boolean success) {
         if (pending == null) return;
         // Manual exports have no rotation name. Only remove them on failure.
-        Uri remove = success ? null : pending;
-        if (success && pendingName != null) {
-            String previous = prefs().getString("document", null);
-            remove = previous != null && pendingName.equals(prefs().getString("name", null))
-                && !previous.equals(pending.toString()) ? Uri.parse(previous) : null;
-            prefs().edit().putString("name", pendingName).putString("document", pending.toString())
-                .putLong("lastTs", System.currentTimeMillis()).apply();
+        Uri remove = null;
+        if (!success) {
+            discardPartial(pending);
+        } else {
+            SharedPreferences.Editor completed = prefs().edit().remove("partial:" + pending);
+            if (pendingName != null) {
+                String previous = prefs().getString("document", null);
+                remove = previous != null && pendingName.equals(prefs().getString("name", null))
+                    && !previous.equals(pending.toString()) ? Uri.parse(previous) : null;
+                completed.putString("name", pendingName).putString("document", pending.toString())
+                    .putLong("lastTs", System.currentTimeMillis());
+            }
+            if (!completed.commit()) throw new IllegalStateException("Cannot commit backup");
+            if (pendingName == null) releaseExportGrant(pending);
         }
         pending = null;
         pendingName = null;
@@ -181,6 +237,7 @@ public class BackupFilePlugin extends Plugin {
             // document before opening so a failed open cannot leave an empty export.
             pending = uri;
             pendingName = null;
+            journalPending();
             output = getContext().getContentResolver().openOutputStream(uri, "wt");
             if (output == null) throw new IOException("Cannot open document");
         } catch (IOException | RuntimeException e) {

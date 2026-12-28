@@ -6,7 +6,7 @@
  * 对方清单拉取缺失记录（含音频）。
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Link2, QrCode, ScanLine, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/hook';
 import { LanSyncSession, validSignal, type SyncProgress } from '@/lib/sync/lanSync';
 import { getRecentPeers, rememberPeer, type LanPeer } from '@/lib/sync/lanPeers';
 import { encodeSdpForQr, decodeSdpFromQr } from '@/lib/sync/sdpCodec';
-import { idbPutAudio } from '@/lib/storage/idb';
+import { idbGetAudio } from '@/lib/storage/idb';
 import { useHistoryStore } from '@/store/useHistoryStore';
 import { SettingsSection } from './rows';
 import { SyncQr } from './SyncQr';
@@ -68,11 +68,8 @@ export function LanSyncSection() {
       setProgress(p);
     },
     getRecords: () => useHistoryStore.getState().getAllRecords(),
-    getAudio: (id) => useHistoryStore.getState().getAudio(id),
-    putRecord: async (r) => {
-      if (!await useHistoryStore.getState().addRecord(r)) throw new Error('Cannot save record');
-    },
-    putAudio: (id, blob) => idbPutAudio(id, blob),
+    getAudio: idbGetAudio,
+    receiveMissing: useHistoryStore.getState().receiveMissing,
   });
 
   const startHost = async () => {
@@ -142,7 +139,7 @@ export function LanSyncSection() {
     void navigator.clipboard.writeText(sdpOut).then(() => toast.success(t('lanSync.copied')));
   };
 
-  const reset = () => {
+  const reset = useCallback(() => {
     sessionRef.current?.close();
     sessionRef.current = null;
     peerNameRef.current = '';
@@ -152,7 +149,11 @@ export function LanSyncSection() {
     setSdpOut('');
     setSdpIn('');
     setProgress({ phase: 'idle', transferred: 0, total: 0 });
-  };
+  }, []);
+
+  useEffect(() => useHistoryStore.subscribe((state, previous) => {
+    if (state.clearEpoch !== previous.clearEpoch) reset();
+  }), [reset]);
 
   const invalid = !!sdpIn.trim() && !validSignal(sdpIn, role === 'host' ? 'answer' : 'offer');
   const total = progress.total + (progress.sending ?? 0);

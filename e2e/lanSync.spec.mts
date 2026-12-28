@@ -36,17 +36,18 @@ test('LAN 界面：无效应答提示，粘贴有效应答可连接', async ({ c
   }
 });
 
-for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
-  test(`LAN ${scenario}: ${scenario === 'reset' ? '音频写入时重置，不再写记录' : '保留确认期间导入的记录，等待音频落库'}`, async ({ page }) => {
+for (const scenario of ['send', 'receive', 'both', 'reset', 'clear', 'readError'] as const) {
+  test(`LAN ${scenario}: 双端确认与落库保护`, async ({ page }) => {
     await page.goto('/src/lib/sync/lanSync.ts');
     const result = await page.evaluate(async scenario => {
-      const direction = scenario === 'reset' ? 'send' : scenario;
+      const direction = scenario === 'receive' || scenario === 'both' ? scenario : 'send';
       const path = '/src/lib/sync/lanSync.ts';
       const { LanSyncSession, validSignal }: typeof import('../src/lib/sync/lanSync') = await import(path);
       const written: string[] = [];
       const done: string[] = [];
       const bytes = new Uint8Array(1500000).fill(42);
       let imported = false;
+      let cancelled = false;
       const pair = ['a', 'b'].map(name => {
         let phase = 'idle';
         const session = new LanSyncSession({
@@ -55,13 +56,16 @@ for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
             phase = p.phase;
             if (phase === 'done') done.push(name);
           },
-          getRecords: async () => [name, ...(name === 'a' || imported ? ['shared'] : [])].map(id => ({ id })) as AnalysisRecord[],
-          getAudio: async () => new Blob([bytes]),
-          putRecord: async r => { written.push(`${name}:${r.id}`); },
-          putAudio: async (id, blob) => {
+          getRecords: async () => scenario === 'clear' && imported && name === 'a' ? [] : [name, ...(name === 'a' || imported ? ['shared'] : [])].map(id => ({ id })) as AnalysisRecord[],
+          getAudio: async () => {
+            if (scenario === 'readError') throw Error('Cannot read audio');
+            return new Blob([bytes]);
+          },
+          receiveMissing: async ({ id }, blob, signal) => {
             if (scenario === 'reset') session.close();
             await new Promise(resolve => setTimeout(resolve, 50));
-            written.push(`${name}:${id}:${blob.size}:${done.length}`);
+            if (signal.aborted) { cancelled = true; return; }
+            written.push(`${name}:${id}`, `${name}:${id}:${blob?.size}:${done.length}`);
           },
         });
         return { session, phase: () => phase };
@@ -70,7 +74,7 @@ for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
       const until = async (ready: () => boolean) => {
         const limit = Date.now() + 10000;
         while (!ready()) {
-          if (Date.now() > limit || (scenario !== 'reset' && pair.some(p => p.phase() === 'error'))) throw Error(pair.map(p => p.phase()).join('/'));
+          if (Date.now() > limit) throw Error(pair.map(p => p.phase()).join('/'));
           await new Promise(resolve => setTimeout(resolve, 20));
         }
       };
@@ -84,14 +88,24 @@ for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
         if (written.length) throw Error('transfer before confirmation');
         imported = true;
         b.session.choose(direction === 'send' ? 'receive' : direction === 'receive' ? 'send' : 'both');
-        await until(() => scenario === 'reset' ? written.length > 0 : done.length === 2);
+        if (scenario === 'readError') {
+          await until(() => a.phase() === 'error');
+          if (done.length) throw Error('Acknowledged failed transfer');
+        } else if (scenario === 'clear') {
+          // 清空历史后重新读取清单：不再发送已删除的记录，同步正常结束
+          await until(() => done.length === 2);
+        } else await until(() => scenario === 'reset' ? cancelled : done.length === 2);
         return written.sort();
       } finally {
         pair.forEach(p => p.session.close());
       }
     }, scenario);
-    if (scenario === 'reset') {
-      expect(result).toEqual(['b:a:1500000:0']);
+    if (scenario === 'reset' || scenario === 'readError') {
+      expect(result).toEqual([]);
+      return;
+    }
+    if (scenario === 'clear') {
+      expect(result).toEqual([]);
       return;
     }
     expect(result).toEqual([
@@ -100,3 +114,24 @@ for (const scenario of ['send', 'receive', 'both', 'reset'] as const) {
     ]);
   });
 }
+
+test('LAN 落库不覆盖并发恢复的记录和音频', async ({ page }) => {
+  await page.goto('/src/lib/storage/idb.ts');
+  const result = await page.evaluate(async () => {
+    const path = '/src/lib/storage/idb.ts';
+    const db: typeof import('../src/lib/storage/idb') = await import(path);
+    const local = { id: 'race', note: 'local' };
+    const incoming = { ...local, note: 'remote' };
+    const signal = new AbortController().signal;
+    const writes = await Promise.all([local, incoming].map(r => db.idbInsertMissing(r, new Blob([r.note]), signal)));
+    const stored = await db.idbGetRecord('race');
+    const audio = await db.idbGetAudio('race');
+    return [writes, stored, await audio?.text()];
+  });
+  expect(result[0]).toEqual([
+    { inserted: true, addedAudio: true },
+    { inserted: false, addedAudio: false },
+  ]);
+  expect(result[1]).toEqual({ id: 'race', note: 'local' });
+  expect(result[2]).toBe('local');
+});
