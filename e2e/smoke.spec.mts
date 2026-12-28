@@ -80,6 +80,11 @@ test('助手可停止录音，保存后仍保留聊天草稿', async ({ page }) 
   test.setTimeout(120_000);
   await waitApp(page);
   await configureAssistant(page);
+  await page.evaluate(async () => {
+    const storeUrl = '/src/store/useStore.ts';
+    const { useStore } = await import(storeUrl);
+    useStore.getState().updateSettings({ autoEnterAnalysis: true, autoReplay: true });
+  });
   await page.getByRole('button', { name: /Start recording/i }).first().click();
   await expect(page.getByRole('button', { name: 'Stop recording' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'AI', exact: true }).click();
@@ -89,6 +94,10 @@ test('助手可停止录音，保存后仍保留聊天草稿', async ({ page }) 
   await page.locator('[data-theme-part="topbar"]').getByRole('button', { name: 'Stop recording' }).click();
   await expect(page.getByText('Test complete — analysis report ready')).toBeVisible();
   await expect(draft).toHaveValue('keep me');
+  expect(await page.evaluate(async () => {
+    const storeUrl = '/src/store/useStore.ts';
+    return (await import(storeUrl)).useStore.getState().pendingAutoReplay;
+  })).toBe(false);
 });
 
 test('助手顶栏切换活动档案，保留输入草稿并持久化选择', async ({ page }) => {

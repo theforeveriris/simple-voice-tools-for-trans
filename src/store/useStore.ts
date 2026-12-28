@@ -73,7 +73,7 @@ export const useStore = create<AppState>()(
       isRecording: false,
 
       currentAnalysis: null,
-      setCurrentAnalysis: (record) => set({ currentAnalysis: record }),
+      setCurrentAnalysis: (record) => set({ currentAnalysis: record, pendingAutoReplay: false }),
       assistantHandoff: null,
       setAssistantHandoff: (handoff) => set({ assistantHandoff: handoff }),
       pendingAutoReplay: false,
@@ -145,9 +145,11 @@ export const useStore = create<AppState>()(
           autoLogPracticeForRecord(record);
           // 实验性：本地自动备份（选择了文件夹时按天写入，内部自行节流）
           void maybeAutoBackup('record');
-          set({ currentAnalysis: record, pendingAutoReplay: get().settings.autoReplay && audio != null });
           // 助手的未发送草稿保存在页面内，录音结束时不要卸载页面。
-          if (get().settings.autoEnterAnalysis && get().currentTab !== 'assistant') {
+          const { settings, currentTab } = get();
+          const enterAnalysis = settings.autoEnterAnalysis && currentTab !== 'assistant';
+          set({ currentAnalysis: record, pendingAutoReplay: enterAnalysis && settings.autoReplay && audio != null });
+          if (enterAnalysis) {
             get().setTab('analysis');
           }
           toast.success(t('toast.recordDone'));

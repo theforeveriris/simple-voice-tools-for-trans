@@ -177,15 +177,19 @@ public class BackupFilePlugin extends Plugin {
         try {
             Uri uri = result.getData() == null ? null : result.getData().getData();
             if (uri == null || !"content".equals(uri.getScheme())) throw new IOException("Missing document");
-            output = getContext().getContentResolver().openOutputStream(uri, "wt");
-            if (output == null) throw new IOException("Cannot open document");
+            // Only ACTION_CREATE_DOCUMENT reaches this callback. Track the new
+            // document before opening so a failed open cannot leave an empty export.
             pending = uri;
             pendingName = null;
-            response.put("cancelled", false);
-            call.resolve(response);
+            output = getContext().getContentResolver().openOutputStream(uri, "wt");
+            if (output == null) throw new IOException("Cannot open document");
         } catch (IOException | RuntimeException e) {
+            completePending(false);
             call.reject("Cannot open backup", e);
+            return;
         }
+        response.put("cancelled", false);
+        call.resolve(response);
     }
 
     @PluginMethod
