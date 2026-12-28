@@ -949,7 +949,6 @@ export const fr = {
   'settings.autoBackupOn': 'Accordée',
   'settings.autoBackupNeedAuth': 'Nouvelle autorisation requise',
   'settings.autoBackupUnsupported': 'Non pris en charge par ce navigateur',
-  'settings.androidBackup': 'La sauvegarde automatique dans un dossier est indisponible sur Android. Avant de désinstaller l’application ou d’effacer ses données, exportez une sauvegarde complète et choisissez son emplacement.',
   'settings.autoBackupReauth': 'Réautoriser',
   'settings.autoBackupNow': 'Sauvegarder maintenant',
   'settings.autoBackupLast': 'Dernière sauvegarde auto {time}',
@@ -1517,6 +1516,13 @@ export const fr = {
 
   /* ---------- 局域网点对点同步 ---------- */
   'lanSync.title': 'Synchro locale',
+  'lanSync.awaitAnswer': 'En attente du texte de réponse',
+  'lanSync.connecting': 'Connexion à l’autre appareil…',
+  'lanSync.waiting': 'Connecté. En attente de la confirmation du sens sur l’autre appareil.',
+  'lanSync.choose': 'Connecté. Confirmez le sens de synchronisation pour cet appareil :',
+  'lanSync.send': 'Envoyer uniquement',
+  'lanSync.receive': 'Recevoir uniquement',
+  'lanSync.both': 'Dans les deux sens',
   'lanSync.recent': 'Appareils récents',
   'lanSync.recentHost': 'Inviter {name}',
   'lanSync.recentHint': 'Touche un nom d\'appareil pour inviter rapidement (un échange de signalisation reste nécessaire)',

@@ -11,7 +11,7 @@ import { Copy, Link2, QrCode, ScanLine, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
 import { t } from '@/i18n';
 import { useI18n } from '@/i18n/hook';
-import { LanSyncSession, type SyncProgress } from '@/lib/sync/lanSync';
+import { LanSyncSession, validSignal, type SyncProgress } from '@/lib/sync/lanSync';
 import { getRecentPeers, rememberPeer, type LanPeer } from '@/lib/sync/lanPeers';
 import { encodeSdpForQr, decodeSdpFromQr } from '@/lib/sync/sdpCodec';
 import { idbPutAudio } from '@/lib/storage/idb';
@@ -59,7 +59,8 @@ export function LanSyncSection() {
   const makeSession = () => new LanSyncSession({
     deviceName: navigator.userAgent.includes('Android') ? 'Android' : navigator.platform || 'device',
     onProgress: (p) => {
-      if (p.phase === 'handshake' && p.detail) peerNameRef.current = p.detail;
+      if (p.phase === 'handshake') setStep('connected');
+      if (p.detail) peerNameRef.current = p.detail;
       if (p.phase === 'done') {
         rememberPeer(peerNameRef.current);
         setPeers(getRecentPeers());
@@ -69,7 +70,7 @@ export function LanSyncSection() {
     getRecords: () => useHistoryStore.getState().getAllRecords(),
     getAudio: (id) => useHistoryStore.getState().getAudio(id),
     putRecord: async (r) => {
-      await useHistoryStore.getState().addRecord(r);
+      if (!await useHistoryStore.getState().addRecord(r)) throw new Error('Cannot save record');
     },
     putAudio: (id, blob) => idbPutAudio(id, blob),
   });
@@ -80,6 +81,7 @@ export function LanSyncSection() {
     setRole('host');
     try {
       const offer = await s.createOffer();
+      if (sessionRef.current !== s) return;
       setSdpOut(offer);
       setStep('offer-created');
     } catch (e) {
@@ -95,6 +97,7 @@ export function LanSyncSection() {
     setRole('guest');
     try {
       const answer = await s.acceptOffer(sdp);
+      if (sessionRef.current !== s) return;
       setSdpOut(answer);
       setStep('answer-created');
     } catch {
@@ -142,6 +145,7 @@ export function LanSyncSection() {
   const reset = () => {
     sessionRef.current?.close();
     sessionRef.current = null;
+    peerNameRef.current = '';
     setAcceptingAnswer(false);
     setStep('idle');
     setRole(null);
@@ -150,7 +154,9 @@ export function LanSyncSection() {
     setProgress({ phase: 'idle', transferred: 0, total: 0 });
   };
 
-  const busy = progress.phase === 'connecting' || progress.phase === 'handshake' || progress.phase === 'transferring';
+  const invalid = !!sdpIn.trim() && !validSignal(sdpIn, role === 'host' ? 'answer' : 'offer');
+  const total = progress.total + (progress.sending ?? 0);
+  const count = progress.transferred + (progress.sent ?? 0);
 
   return (
     <SettingsSection icon={Wifi} title={t('lanSync.title')}>
@@ -207,7 +213,7 @@ export function LanSyncSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => void joinAsGuest()}
-                  disabled={!sdpIn.trim()}
+                  disabled={!sdpIn.trim() || invalid}
                   className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-on-accent transition-transform active:scale-95 disabled:opacity-40"
                 >
                   {t('lanSync.generateAnswer')}
@@ -266,7 +272,7 @@ export function LanSyncSection() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => void hostAcceptAnswer()}
-                  disabled={!sdpIn.trim() || acceptingAnswer}
+                  disabled={!sdpIn.trim() || invalid || acceptingAnswer}
                   className="rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-on-accent transition-transform active:scale-95 disabled:opacity-40"
                 >
                   {t('lanSync.connect')}
@@ -287,17 +293,35 @@ export function LanSyncSection() {
         </div>
       )}
 
-      {(busy || progress.phase === 'done') && (
+      {step === 'offer-created' && invalid && <p role="alert" className="text-xs text-ink-2">{t('lanSync.badSdp')}</p>}
+      {progress.phase !== 'idle' && progress.phase !== 'error' && (
         <div className="mt-1 rounded-2xl bg-surface-hi/60 px-4 py-3">
-          <p className="text-xs font-medium text-ink">
-            {progress.phase === 'done' ? t('lanSync.done') : t('lanSync.syncing')}
-            {progress.detail && <span className="ml-1 text-ink-2">{progress.detail}</span>}
+          <p role="status" className="text-xs font-medium text-ink">
+            {progress.phase === 'connecting' && t(step === 'offer-created' ? 'lanSync.awaitAnswer' : 'lanSync.connecting')}
+            {progress.phase === 'handshake' && t('lanSync.connecting')}
+            {progress.phase === 'waiting' && t('lanSync.waiting')}
+            {progress.phase === 'choose' && t('lanSync.choose')}
+            {progress.phase === 'done' && t('lanSync.done')}
+            {progress.phase === 'transferring' && t('lanSync.syncing')}
+            {peerNameRef.current && <span className="ml-1 text-ink-2">{peerNameRef.current}</span>}
           </p>
-          {progress.total > 0 && (
+          {progress.phase === 'choose' && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(['send', 'receive', 'both'] as const).filter(d => !progress.direction || d === progress.direction).map(d => (
+                <button key={d} onClick={() => sessionRef.current?.choose(d)} className="rounded-full bg-accent px-3 py-2 text-xs font-medium text-on-accent">
+                  {t(`lanSync.${d}`)}
+                </button>
+              ))}
+            </div>
+          )}
+          {(progress.phase === 'transferring' || progress.phase === 'done') && (
+            <p className="mt-1 text-xs tabular-nums text-ink-2">↑ {progress.sent ?? 0}/{progress.sending ?? 0} · ↓ {progress.transferred}/{progress.total}</p>
+          )}
+          {total > 0 && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface">
               <div
                 className="h-full rounded-full bg-accent transition-all"
-                style={{ width: `${Math.min(100, (progress.transferred / Math.max(1, progress.total)) * 100)}%` }}
+                style={{ width: `${Math.min(progress.phase === 'done' ? 100 : 99, (count / total) * 100)}%` }}
               />
             </div>
           )}
