@@ -14,9 +14,13 @@ export const isNative = Capacitor.isNativePlatform();
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 export const BackupFile = registerPlugin<{
+  pickFolder(): Promise<{ cancelled: boolean }>;
+  disconnect(): Promise<void>;
+  folderState(): Promise<{ configured: boolean; granted: boolean; lastTs: number }>;
+  createInFolder(options: { filename: string }): Promise<void>;
   create(options: { filename: string }): Promise<{ cancelled: boolean }>;
   write(options: { data: string }): Promise<void>;
-  finish(): Promise<void>;
+  finish(options: { success: boolean }): Promise<void>;
 }>('BackupFile');
 
 /* ------------------------------ 原生「分享到」接收 ------------------------------ */

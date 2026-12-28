@@ -2,6 +2,9 @@ package com.theforeveriris.simplevoicetool;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
+import android.provider.DocumentsContract;
 import android.net.Uri;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
@@ -14,26 +17,142 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.IOException;
 import java.io.OutputStream;
 
-/** 只写入用户通过系统选择器创建的文件，逐块接收，避免大录音撑爆 WebView 桥。 */
+/** 系统选择器授权的单个文件或备份目录；逐块接收，避免大录音撑爆 WebView 桥。 */
 @CapacitorPlugin(name = "BackupFile")
 public class BackupFilePlugin extends Plugin {
     private OutputStream output;
     private boolean choosing;
+    private Uri pending;
+    private String pendingName;
+    private static final int ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences("backupFolder", 0);
+    }
+
+    @PluginMethod
+    public synchronized void folderState(PluginCall call) {
+        String tree = prefs().getString("tree", null);
+        boolean granted = false;
+        if (tree != null) {
+            for (UriPermission p : getContext().getContentResolver().getPersistedUriPermissions()) {
+                if (tree.equals(p.getUri().toString()) && p.isWritePermission() && p.isReadPermission()) granted = true;
+            }
+        }
+        JSObject state = new JSObject();
+        state.put("configured", tree != null);
+        state.put("granted", granted);
+        state.put("lastTs", prefs().getLong("lastTs", 0));
+        call.resolve(state);
+    }
+
+    private void changeFolder(String tree) {
+        String old = prefs().getString("tree", null);
+        if (tree != null && tree.equals(old)) return;
+        prefs().edit().clear().putString("tree", tree).apply();
+        if (old != null) {
+            try { getContext().getContentResolver().releasePersistableUriPermission(Uri.parse(old), ACCESS); }
+            catch (SecurityException ignored) { /* already revoked */ }
+        }
+    }
+
+    @PluginMethod
+    public synchronized void disconnect(PluginCall call) {
+        if (choosing || output != null) { call.reject("Backup already in progress"); return; }
+        changeFolder(null);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public synchronized void pickFolder(PluginCall call) {
+        launchPicker(call, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(ACCESS | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION), "folderSelected");
+    }
+
+    @ActivityCallback
+    private void folderSelected(PluginCall call, ActivityResult result) {
+        execute(() -> persistFolder(call, result));
+    }
+
+    private synchronized void persistFolder(PluginCall call, ActivityResult result) {
+        choosing = false;
+        if (call == null) return;
+        JSObject response = new JSObject();
+        boolean cancelled = result.getResultCode() != Activity.RESULT_OK;
+        if (!cancelled) {
+            try {
+                Uri tree = result.getData() == null ? null : result.getData().getData();
+                if (tree == null || !DocumentsContract.isTreeUri(tree)) throw new IOException("Missing folder");
+                getContext().getContentResolver().takePersistableUriPermission(tree, ACCESS);
+                changeFolder(tree.toString());
+            } catch (IOException | RuntimeException e) {
+                call.reject("Cannot persist backup folder", e);
+                return;
+            }
+        }
+        response.put("cancelled", cancelled);
+        call.resolve(response);
+    }
+
+    @PluginMethod
+    public synchronized void createInFolder(PluginCall call) {
+        if (choosing || output != null) { call.reject("Backup already in progress"); return; }
+        String name = call.getString("filename", "");
+        String saved = prefs().getString("tree", null);
+        if (saved == null || !name.matches("voice-backup-[0-9]{8}\\.(zip|svtz)")) {
+            call.reject("Invalid backup destination");
+            return;
+        }
+        try {
+            Uri tree = Uri.parse(saved);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            pending = DocumentsContract.createDocument(getContext().getContentResolver(), parent,
+                name.endsWith(".zip") ? "application/zip" : "application/octet-stream", name);
+            if (pending == null) throw new IOException("Cannot create backup");
+            pendingName = name;
+            output = getContext().getContentResolver().openOutputStream(pending, "w");
+            if (output == null) throw new IOException("Cannot open backup");
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            completePending(false);
+            call.reject("Cannot create backup", e);
+        }
+    }
+
+    // Only rotate our own same-day document after its replacement closes successfully.
+    private void completePending(boolean success) {
+        if (pending == null) return;
+        Uri remove = pending;
+        if (success) {
+            String previous = prefs().getString("document", null);
+            remove = previous != null && pendingName.equals(prefs().getString("name", null))
+                && !previous.equals(pending.toString()) ? Uri.parse(previous) : null;
+            prefs().edit().putString("name", pendingName).putString("document", pending.toString())
+                .putLong("lastTs", System.currentTimeMillis()).apply();
+        }
+        pending = null;
+        pendingName = null;
+        if (remove != null) {
+            try { DocumentsContract.deleteDocument(getContext().getContentResolver(), remove); }
+            catch (IOException | RuntimeException ignored) { /* provider may not support deletion */ }
+        }
+    }
 
     @PluginMethod
     public synchronized void create(PluginCall call) {
-        if (choosing || output != null) {
-            call.reject("Backup already in progress");
-            return;
-        }
         String name = call.getString("filename", "backup.zip");
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(name.endsWith(".zip") ? "application/zip" : "application/octet-stream")
             .putExtra(Intent.EXTRA_TITLE, name);
+        launchPicker(call, intent, "selected");
+    }
+
+    private void launchPicker(PluginCall call, Intent intent, String callback) {
+        if (choosing || output != null) { call.reject("Backup already in progress"); return; }
         choosing = true;
         try {
-            startActivityForResult(call, intent, "selected");
+            startActivityForResult(call, intent, callback);
         } catch (RuntimeException e) {
             choosing = false;
             call.reject("Cannot open document picker", e);
@@ -82,8 +201,10 @@ public class BackupFilePlugin extends Plugin {
         try {
             if (output == null) throw new IOException("No open document");
             output.close();
+            completePending(call.getBoolean("success", false));
             call.resolve();
         } catch (IOException | RuntimeException e) {
+            completePending(false);
             call.reject("Cannot close backup", e);
         } finally {
             output = null;
@@ -94,6 +215,7 @@ public class BackupFilePlugin extends Plugin {
     protected synchronized void handleOnDestroy() {
         if (output != null) {
             try { output.close(); } catch (IOException ignored) { }
+            completePending(false);
             output = null;
         }
     }

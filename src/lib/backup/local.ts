@@ -1,11 +1,9 @@
 /**
- * 本地自动备份（实验性，File System Access API）
- * 用户在 实验性功能 中选择一个文件夹后，把完整备份 ZIP 按天写入该文件夹：
+ * 本地自动备份：将完整备份按天写入用户选择的文件夹：
  *   - 每次录音落库后自动执行（1 分钟节流，防连录时反复打包）；
  *   - 每周首次打开应用时补一次。
- * 仅 Chromium 系浏览器支持；目录授权可能随时间过期，
+ * 浏览器目录句柄保存在 IndexedDB，Android 由系统持久化目录授权；
  * 过期后在设置页显示「需要重新授权」，授权需用户手势（按钮触发）。
- * 目录句柄存于 IndexedDB kv 仓库（可结构化克隆，localStorage 存不了）。
  */
 
 import { toast } from 'sonner';
@@ -17,7 +15,8 @@ import {
   isLocalBackupEncryptionEnabled,
 } from '@/lib/backup/crypto';
 import { t } from '@/i18n';
-import { isNative } from '@/lib/platform';
+import { BackupFile, isNative } from '@/lib/platform';
+import { writeNativeBackup } from './saveFile';
 
 const HANDLE_KEY = 'autoBackup:handle';
 const LAST_KEY = 'autoBackup:lastTs';
@@ -46,11 +45,19 @@ export interface AutoBackupState {
 
 /** 是否支持 File System Access API（仅 Chromium 系） */
 export function isAutoBackupSupported(): boolean {
-  return !isNative && typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+  return isNative || (typeof window !== 'undefined' && 'showDirectoryPicker' in window);
 }
 
 /** 打开目录选择器（需用户手势），成功后持久化句柄 */
 export async function pickAutoBackupFolder(): Promise<boolean> {
+  if (isNative) {
+    try {
+      return !(await BackupFile.pickFolder()).cancelled;
+    } catch {
+      toast.error(t('toast.autoBackupNeedAuth'));
+      return false;
+    }
+  }
   const picker = (window as unknown as {
     showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
   }).showDirectoryPicker;
@@ -73,6 +80,15 @@ export async function getAutoBackupState(): Promise<AutoBackupState> {
   if (!isAutoBackupSupported()) {
     return { supported: false, hasHandle: false, permission: null, lastTs: null, encrypted: false, locked: false };
   }
+  const encrypted = await isLocalBackupEncryptionEnabled();
+  if (isNative) {
+    const folder = await BackupFile.folderState();
+    return {
+      supported: true, hasHandle: folder.configured,
+      permission: folder.granted ? 'granted' : folder.configured ? 'denied' : null,
+      lastTs: folder.lastTs || null, encrypted, locked: encrypted && !isBackupEncryptionUnlocked(),
+    };
+  }
   const handle = (await idbGetKV<PermHandle>(HANDLE_KEY)) ?? null;
   let permission: PermissionState | null = null;
   if (handle?.queryPermission) {
@@ -83,7 +99,6 @@ export async function getAutoBackupState(): Promise<AutoBackupState> {
     }
   }
   const lastTs = (await idbGetKV<number>(LAST_KEY)) ?? null;
-  const encrypted = await isLocalBackupEncryptionEnabled();
   return {
     supported: true,
     hasHandle: handle != null,
@@ -96,6 +111,7 @@ export async function getAutoBackupState(): Promise<AutoBackupState> {
 
 /** 重新授权已保存的目录（需用户手势，由设置页按钮调用） */
 export async function requestAutoBackupPermission(): Promise<boolean> {
+  if (isNative) return pickAutoBackupFolder();
   const handle = await idbGetKV<PermHandle>(HANDLE_KEY);
   if (!handle?.requestPermission) return false;
   try {
@@ -107,9 +123,10 @@ export async function requestAutoBackupPermission(): Promise<boolean> {
 
 /** 执行一次写入（含 toast 反馈）；授权缺失时静默跳过，由设置页状态行提示 */
 async function writeBackup(silentSkip: boolean): Promise<void> {
-  const handle = await idbGetKV<PermHandle>(HANDLE_KEY);
-  if (!handle) return;
-  const perm = handle.queryPermission
+  const folder = isNative ? await BackupFile.folderState() : null;
+  const handle = isNative ? null : await idbGetKV<PermHandle>(HANDLE_KEY);
+  if (!handle && !folder?.configured) return;
+  const perm = folder ? (folder.granted ? 'granted' : 'denied') : handle?.queryPermission
     ? await handle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied' as PermissionState)
     : 'granted';
   if (perm !== 'granted') {
@@ -124,7 +141,10 @@ async function writeBackup(silentSkip: boolean): Promise<void> {
     return;
   }
   const built = await buildFullBackupZip();
-  if (!built) return;
+  if (!built) {
+    if (!silentSkip) toast.error(t('toast.nothingToExport'));
+    return;
+  }
   // 构建期间设置可能变化：写入前再确认一次，避免刚开启加密却写出明文
   encrypted = await isLocalBackupEncryptionEnabled();
   if (encrypted && !isBackupEncryptionUnlocked()) {
@@ -137,18 +157,23 @@ async function writeBackup(silentSkip: boolean): Promise<void> {
       type: 'application/octet-stream',
     })
     : built.blob;
-  const file = await handle.getFileHandle(filename, { create: true });
-  const writable = await file.createWritable();
+  const writable = handle ? await (await handle.getFileHandle(filename, { create: true })).createWritable() : null;
+  if (!writable) await BackupFile.createInFolder({ filename });
   // 构建/获取句柄期间设置可能变化：加密开关变了就放弃这次写入，避免把明文落到磁盘
-  const finalEncrypted = await isLocalBackupEncryptionEnabled();
+  const finalEncrypted = await isLocalBackupEncryptionEnabled().catch(() => null);
   if (finalEncrypted !== encrypted) {
-    await writable.abort().catch(() => undefined);
+    if (writable) await writable.abort().catch(() => undefined);
+    else await BackupFile.finish({ success: false });
     if (!silentSkip) toast.error(t('toast.autoBackupNeedUnlock'));
     return;
   }
-  await writable.write(blob);
-  await writable.close();
-  await idbPutKV(LAST_KEY, Date.now());
+  if (writable) {
+    await writable.write(blob);
+    await writable.close();
+    await idbPutKV(LAST_KEY, Date.now());
+  } else {
+    await writeNativeBackup(blob);
+  }
   toast.success(t(encrypted ? 'toast.autoBackupDoneEncrypted' : 'toast.autoBackupDone'));
 }
 
@@ -165,7 +190,7 @@ export async function maybeAutoBackup(trigger: 'record' | 'launch'): Promise<voi
   lastRun = now;
   try {
     if (trigger === 'launch') {
-      const lastTs = (await idbGetKV<number>(LAST_KEY)) ?? 0;
+      const lastTs = isNative ? (await BackupFile.folderState()).lastTs : (await idbGetKV<number>(LAST_KEY)) ?? 0;
       if (now - lastTs < WEEK_MS) return;
     }
     await writeBackup(true);
